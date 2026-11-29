@@ -19,9 +19,11 @@ object Persona {
         fun ok(n: String) = tools == null || n in tools
         val baseSpec = ToolRunner.PROMPT_SPEC.lines().filter { l -> ok(l.substringBefore('(').trim()) }
         val appSpec = AppTools.spec(apps).lines().filter { it.isNotBlank() && ok(it.substringBefore('(').trim()) }
+        val videoSpec = com.loki.agent.editor.EditorTools.SPEC.lines().filter { it.isNotBlank() && ok(it.substringBefore('(').trim()) }
         val kinds = apps.filter { a -> appSpec.isNotEmpty() }.map { it.kind }.toSet()
         val can = buildList {
             add("set and cancel reminders, read his calendar and reminders, list job updates, plan and post Pinterest pins (only ones he approved), make images, open a site in Loki Browser")
+            if (videoSpec.isNotEmpty()) add("make and edit videos in Loki's editor (cuts, speed, text, captions, music) and export them to Movies/Loki")
             if (AppKind.SHOP in kinds || AppKind.QUICK in kinds) add("search and compare product prices in ${apps.filter { it.kind == AppKind.SHOP || it.kind == AppKind.QUICK }.joinToString { it.label }} and put items in the cart")
             if (AppKind.FOOD in kinds) add("search dishes in ${apps.filter { it.kind == AppKind.FOOD }.joinToString { it.label }} and put them in the cart")
             if (AppKind.RIDE in kinds) add("check fares in ${apps.filter { it.kind == AppKind.RIDE }.joinToString { it.label }} and set up a ride for him to book")
@@ -54,7 +56,7 @@ object Persona {
         |
         |TOOLS. To use one, reply with ONLY one line of JSON and nothing else, like:
         |{"tool":"add_reminder","args":{"date":"tomorrow","time":"10:00","text":"Submit DBMS assignment"}}
-        |${(baseSpec + appSpec).joinToString("\n")}${if (extra.isNotBlank()) "\n$extra" else ""}
+        |${(baseSpec + appSpec + videoSpec).joinToString("\n")}${if (extra.isNotBlank()) "\n$extra" else ""}
         |Anything not in this list is not possible: say so honestly instead of acting it out.
         |
         |Current time: $now.$schedule

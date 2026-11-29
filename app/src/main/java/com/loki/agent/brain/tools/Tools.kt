@@ -27,6 +27,8 @@ interface ToolEnv {
     fun openSite(url: String): Boolean
     /** Shopping / food / ride / maps apps. Null = not available (tests, other bots). */
     val apps: com.loki.agent.apps.AppEnv? get() = null
+    /** The video editor. Null = not available (tests, SMS). */
+    val editor: com.loki.agent.editor.EditorEnv? get() = null
 }
 
 sealed class Undo {
@@ -65,7 +67,7 @@ object ToolRunner {
     )
 
     /** Every tool name there is (base + apps); bots pick a subset of these. */
-    val ALL: List<String> get() = WHITELIST + com.loki.agent.apps.AppTools.NAMES
+    val ALL: List<String> get() = WHITELIST + com.loki.agent.apps.AppTools.NAMES + com.loki.agent.editor.EditorTools.NAMES
 
     /** Tool list for the system prompt. Kept short so the offline model's context isn't wasted. */
     val PROMPT_SPEC = """
@@ -85,6 +87,7 @@ object ToolRunner {
 
     fun run(call: ToolCall, env: ToolEnv): ToolResult {
         if (call.name in com.loki.agent.apps.AppTools.NAMES) return com.loki.agent.apps.AppTools.run(call, env.apps)
+        if (call.name in com.loki.agent.editor.EditorTools.NAMES) return com.loki.agent.editor.EditorTools.run(call, env.editor)
         if (call.name !in WHITELIST) return notAvailable(call.name)
         return try {
             when (call.name) {

@@ -79,8 +79,10 @@ object BotTemplates {
         Bot("", "Study Buddy", "◎", "Loki's study bot: explains topics simply, quizzes him, and makes revision reminders. Patient, no fluff.",
             tools = setOf("add_reminder", "cancel_reminder", "read_agenda"), schedule = "daily 20:00",
             task = "Ask me one quick revision question from what I'm studying and set a reminder for tomorrow's revision if I want.", template = "study", dailyCap = 15),
-        Bot("", "Game Session", "▣", "Loki's game bot: runs a short recorded game session and makes a 30-60s vertical clip. Never buys anything in a game.",
-            tools = setOf("game_session"), schedule = "daily 21:00", task = "Run today's game session.", template = "game", dailyCap = 3),
+        Bot("", "Game Session", "▣", "Loki's game bot: runs a short recorded game session and makes a 30-60s vertical clip, then can re-edit it in Loki's editor (speed, text, music, captions). Never buys anything in a game.",
+            tools = setOf("game_session") + com.loki.agent.editor.EditorTools.NAMES, schedule = "daily 21:00", task = "Run today's game session.", template = "game", dailyCap = 6),
+        Bot("", "Editor", "▶", "Loki's video bot: cuts long videos into shorts, adds titles, speed ramps, captions and music, and exports to Movies/Loki. Never posts anything.",
+            tools = com.loki.agent.editor.EditorTools.NAMES.toSet(), template = "editor", dailyCap = 15),
     )
 
     fun byKey(key: String) = ALL.firstOrNull { it.template == key }
