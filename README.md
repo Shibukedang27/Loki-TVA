@@ -488,8 +488,11 @@ tokens by default (4096 possible), 4 threads by default (4-6).
   screenshot fallback.
 - **The safety rules** match English button text. A pay button with no text and no label gets a
   spoken "are you sure" rather than a hard block.
-- **Editor and voice testing:** the logic is unit tested, and the export and speech were run on
-  the Android emulator. Neither has been tried on the Nothing Phone yet.
+- **Editor and voice testing:** the logic is unit tested (timeline, edits, captions, ducking, export
+  plan, commands, safety rules, phone agent). The wake/stop/yes-no grammars were checked with the
+  same speech model on a PC. The Media3 export, the CompositionPlayer preview, the microphone loop
+  and the accessibility actions have **not** run on a real phone yet. The emulator I had kept
+  crashing, so treat the first exports and voice sessions as a test.
 - **Bots** share the phone's models, so many scheduled bots at the same minute queue up.
 - No on-device image generation: Stable Diffusion models are 1-2 GB more and slow on a phone, so
   images use the cloud providers only.
