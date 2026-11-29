@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ollama on the Mac is plain http over Tailscale (Tailscale already encrypts the link),
+     so cleartext has to be allowed. Groq and NVIDIA use https. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

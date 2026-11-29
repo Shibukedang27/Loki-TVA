@@ -1,0 +1,161 @@
+package com.loki.agent.ui
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.role.RoleManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings as AndroidSettings
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.loki.agent.agent.Agent
+import com.loki.agent.agent.AgentService
+import com.loki.agent.agent.AlarmScheduler
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private fun granted(ctx: Context, vararg perms: String) =
+    perms.all { ctx.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
+
+private val SMS_PERMS = arrayOf(Manifest.permission.RECEIVE_SMS, Manifest.permission.SEND_SMS)
+private val PHONE_PERMS = arrayOf(
+    Manifest.permission.CALL_PHONE, Manifest.permission.READ_PHONE_STATE,
+    Manifest.permission.READ_CALL_LOG, Manifest.permission.ANSWER_PHONE_CALLS,
+)
+
+@SuppressLint("BatteryLife")
+@Composable
+fun SetupScreen(modifier: Modifier, openSettings: () -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var refresh by remember { mutableIntStateOf(0) }
+    LifecycleResumeEffect(Unit) { refresh++; onPauseOrDispose { } }
+
+    val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        refresh++
+        if (it.values.any { ok -> !ok }) Toast.makeText(
+            ctx, "Some permissions were denied. If it says 'Restricted setting', use App info below.", Toast.LENGTH_LONG
+        ).show()
+    }
+    val activityLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { refresh++ }
+
+    // read status every time refresh changes
+    if (refresh < 0) return
+    val settings = Agent.settings(ctx)
+    val pm = ctx.getSystemService(PowerManager::class.java)
+    val roleManager = ctx.getSystemService(RoleManager::class.java)
+    val notifOk = Build.VERSION.SDK_INT < 33 || granted(ctx, Manifest.permission.POST_NOTIFICATIONS)
+    val ownerOk = settings.ownerNumber.isNotBlank()
+
+    Column(
+        modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text("Loki setup", style = MaterialTheme.typography.headlineSmall)
+        Text("Do these once, top to bottom. Green ticks mean done.", style = MaterialTheme.typography.bodyMedium)
+
+        StepRow("1. Owner number (your feature phone)", ownerOk, if (ownerOk) "Change" else "Set") { openSettings() }
+        StepRow("2. Notifications", notifOk, "Allow") {
+            if (Build.VERSION.SDK_INT >= 33) permLauncher.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
+        }
+        StepRow("3. SMS (read commands, send replies)", granted(ctx, *SMS_PERMS), "Allow") { permLauncher.launch(SMS_PERMS) }
+        StepRow("4. Phone (ring you, see who calls)", granted(ctx, *PHONE_PERMS), "Allow") { permLauncher.launch(PHONE_PERMS) }
+        StepRow("5. Calendar", granted(ctx, Manifest.permission.READ_CALENDAR), "Allow") {
+            permLauncher.launch(arrayOf(Manifest.permission.READ_CALENDAR))
+        }
+        StepRow("6. Call screening role", roleManager.isRoleHeld(RoleManager.ROLE_CALL_SCREENING), "Request") {
+            activityLauncher.launch(roleManager.createRequestRoleIntent(RoleManager.ROLE_CALL_SCREENING))
+        }
+        StepRow("7. Exact alarms", AlarmScheduler.canExact(ctx), "Open") {
+            if (Build.VERSION.SDK_INT >= 31) activityLauncher.launch(
+                Intent(AndroidSettings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${ctx.packageName}"))
+            )
+        }
+        StepRow("8. Battery optimisation off", pm.isIgnoringBatteryOptimizations(ctx.packageName), "Open") {
+            activityLauncher.launch(
+                Intent(AndroidSettings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${ctx.packageName}"))
+            )
+        }
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("9. App info", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    "Set Battery to 'Unrestricted'. If SMS or phone permission says 'Restricted setting', " +
+                        "tap the 3 dots here and choose 'Allow restricted settings', then come back.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                OutlinedButton(onClick = {
+                    activityLauncher.launch(
+                        Intent(AndroidSettings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}"))
+                    )
+                }) { Text("Open app info") }
+            }
+        }
+
+        Text(
+            if (AgentService.running) "Agent service: running" else "Agent service: not running",
+            style = MaterialTheme.typography.titleSmall
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { AgentService.start(ctx.applicationContext); refresh++ }) { Text("Start agent") }
+            Button(onClick = {
+                scope.launch {
+                    withContext(Dispatchers.IO) { Agent.addTestReminder(ctx.applicationContext) }
+                    Toast.makeText(ctx, "Test reminder in 1 minute. Your other phone should get a text and a ring.", Toast.LENGTH_LONG).show()
+                }
+            }) { Text("Test: reminder in 1 min") }
+        }
+        Text(
+            "Note: Loki can ring your phone but can't talk on SIM calls without root. Details come by SMS.",
+            style = MaterialTheme.typography.bodySmall
+        )
+    }
+}
+
+@Composable
+private fun StepRow(label: String, done: Boolean, button: String, onClick: () -> Unit) {
+    Card(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                (if (done) "✓ " else "○ ") + label,
+                Modifier.weight(1f),
+                color = if (done) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+            )
+            if (done) OutlinedButton(onClick = onClick) { Text(button) } else Button(onClick = onClick) { Text(button) }
+        }
+    }
+}

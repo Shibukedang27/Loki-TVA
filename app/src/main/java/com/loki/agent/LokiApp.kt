@@ -1,0 +1,16 @@
+package com.loki.agent
+
+import android.app.Application
+import com.loki.agent.agent.AgentService
+import com.loki.agent.vault.VaultRepository
+
+class LokiApp : Application() {
+    lateinit var vault: VaultRepository
+        private set
+
+    override fun onCreate() {
+        super.onCreate()
+        AgentService.createChannel(this)
+        vault = VaultRepository(this)
+    }
+}

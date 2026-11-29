@@ -1,0 +1,210 @@
+package com.loki.agent.agent
+
+import android.content.Context
+import com.loki.agent.brain.ChatMsg
+import com.loki.agent.brain.LlmClient
+import com.loki.agent.brain.LlmResult
+import com.loki.agent.comms.Caller
+import com.loki.agent.comms.Sms
+import com.loki.agent.core.AgendaItem
+import com.loki.agent.core.AgendaText
+import com.loki.agent.core.Command
+import com.loki.agent.core.CommandParser
+import com.loki.agent.core.EngineAction
+import com.loki.agent.core.PhoneNumbers
+import com.loki.agent.core.SchedulerEngine
+import com.loki.agent.core.SensitiveFilter
+import com.loki.agent.data.ActionLog
+import com.loki.agent.data.CalendarReader
+import com.loki.agent.data.ReminderStore
+import com.loki.agent.data.Settings
+import com.loki.agent.data.StateStore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+/** The glue: reads the agenda, runs the scheduler, handles SMS and calls. */
+object Agent {
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val lock = Mutex()
+    private var lastOwnerCall = 0L
+    private val lastCallerSms = mutableMapOf<String, Long>()
+    @Volatile var nextAlertText: String = ""
+        private set
+
+    fun settings(ctx: Context) = Settings(ctx)
+    fun log(ctx: Context) = ActionLog(ctx)
+    fun reminders(ctx: Context) = ReminderStore(ctx)
+    private val zone: ZoneId get() = ZoneId.systemDefault()
+
+    /** Calendar events + reminders from yesterday to 2 days ahead. */
+    fun agenda(ctx: Context, now: Long = System.currentTimeMillis()): List<AgendaItem> {
+        val lead = settings(ctx).leadMinutes.coerceIn(0, 240) * 60_000L
+        val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+        val from = today.minusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val to = today.plusDays(3).atStartOfDay(zone).toInstant().toEpochMilli()
+        val cal = CalendarReader.events(ctx, from, to).map {
+            AgendaItem("cal:${it.id}:${it.begin}", it.title, it.begin, it.allDay, if (it.allDay) null else it.begin - lead)
+        }
+        val rem = reminders(ctx).all().map { AgendaItem("rem:${it.id}", it.text, it.at, false, it.at) }
+        return (cal + rem).sortedBy { it.start }
+    }
+
+    fun dayText(ctx: Context, date: LocalDate, label: String): String =
+        AgendaText.day(label, date, agenda(ctx), zone)
+
+    /** Run the scheduler: send due alerts, morning brief, set the next alarm. */
+    suspend fun tick(ctx: Context) = lock.withLock {
+        val s = settings(ctx)
+        val now = System.currentTimeMillis()
+        reminders(ctx).prune(now)
+        val items = agenda(ctx, now)
+        val store = StateStore(ctx)
+        val result = SchedulerEngine.step(now, items, store.load(), s.engineConfig(), zone)
+        store.save(result.state)
+        for (a in result.actions) when (a) {
+            is EngineAction.Alert -> {
+                val text = AgendaText.alert(a.title, a.start, now, zone, a.attempt)
+                toOwner(ctx, text, "alert")
+                if (s.callOnAlert && s.ownerNumber.isNotBlank()) {
+                    val ok = Caller.ring(ctx, s.ownerNumber, s.ringSeconds)
+                    log(ctx).add("call", if (ok) "Rang owner for ${a.title} (try ${a.attempt})" else "Could not ring owner (phone permission?)")
+                }
+            }
+            is EngineAction.Brief -> {
+                val today = a.date
+                toOwner(ctx, "Good morning. " + AgendaText.day("Today", today, items, zone), "brief")
+            }
+        }
+        val upcoming = items.filter { it.notifyAt != null && it.notifyAt > now }.minByOrNull { it.notifyAt!! }
+        nextAlertText = upcoming?.let {
+            Instant.ofEpochMilli(it.start).atZone(zone).format(DateTimeFormatter.ofPattern("EEE HH:mm", Locale.ENGLISH)) + " " + it.title
+        } ?: ""
+        // wake at least every 15 min so calendar edits get picked up
+        val next = minOf(result.nextWake ?: Long.MAX_VALUE, now + 15 * 60_000L)
+        AlarmScheduler.scheduleAt(ctx, next)
+    }
+
+    private fun toOwner(ctx: Context, text: String, tag: String): Boolean {
+        val owner = settings(ctx).ownerNumber
+        if (owner.isBlank()) {
+            log(ctx).add(tag, "Owner number not set, not sent: $text"); return false
+        }
+        val ok = Sms.send(ctx, owner, text)
+        log(ctx).add(tag, (if (ok) "SMS to owner: " else "SMS FAILED (permission?): ") + text)
+        return ok
+    }
+
+    suspend fun onSms(ctx: Context, from: String, body: String) {
+        val s = settings(ctx)
+        if (s.ownerNumber.isNotBlank() && PhoneNumbers.same(from, s.ownerNumber)) {
+            handleOwner(ctx, body.trim()); return
+        }
+        // someone else. never reply with schedule data, just pass it on to the owner
+        log(ctx).add("sms-in", "From $from: ${if (SensitiveFilter.isSensitive(body)) "[OTP/bank text]" else body.take(200)}")
+        if (!s.forwardOtherSms) return
+        val text = if (SensitiveFilter.isSensitive(body) && !s.forwardSensitive)
+            "Loki: OTP/bank text from $from kept on the phone (not forwarded)."
+        else "Fwd from $from: $body"
+        toOwner(ctx, AgendaText.clip(text, 900), "forward")
+    }
+
+    private suspend fun handleOwner(ctx: Context, body: String) {
+        log(ctx).add("cmd", "Owner: ${body.take(160)}")
+        val now = LocalDateTime.now(zone)
+        val today = now.toLocalDate()
+        val reply: String? = when (val cmd = CommandParser.parse(body, now)) {
+            Command.Today -> dayText(ctx, today, "Today")
+            Command.Tomorrow -> dayText(ctx, today.plusDays(1), "Tomorrow")
+            Command.Help -> CommandParser.HELP_TEXT
+            Command.Ok -> lock.withLock {
+                val store = StateStore(ctx)
+                val (st, n) = SchedulerEngine.ack(store.load())
+                store.save(st)
+                if (n > 0) "Noted, stopped." else null
+            }
+            Command.Skip -> lock.withLock {
+                val store = StateStore(ctx)
+                val (st, item) = SchedulerEngine.skipNext(System.currentTimeMillis(), agenda(ctx), store.load())
+                store.save(st)
+                if (item == null) "Nothing coming up to skip."
+                else "Skipped: " + Instant.ofEpochMilli(item.start).atZone(zone)
+                    .format(DateTimeFormatter.ofPattern("EEE HH:mm", Locale.ENGLISH)) + " " + item.title
+            }
+            is Command.Remind -> {
+                val at = cmd.at.atZone(zone).toInstant().toEpochMilli()
+                reminders(ctx).add(at, cmd.text)
+                tick(ctx)
+                "Reminder set: " + cmd.at.format(DateTimeFormatter.ofPattern("EEE d MMM HH:mm", Locale.ENGLISH)) + " " + cmd.text
+            }
+            is Command.Bad -> cmd.reason
+            is Command.Other -> if (settings(ctx).brainForOwnerSms) brainReply(ctx, cmd.text)
+            else "Unknown command. " + CommandParser.HELP_TEXT
+        }
+        if (reply != null) toOwner(ctx, AgendaText.clip(reply), "reply")
+    }
+
+    private fun brainReply(ctx: Context, text: String): String {
+        val msgs = listOf(systemPrompt(ctx, includeSchedule = true), ChatMsg("user", text))
+        return when (val r = LlmClient.chat(settings(ctx).endpoints(), msgs)) {
+            is LlmResult.Ok -> { log(ctx).add("brain", "Answered via ${r.endpoint}"); r.text }
+            is LlmResult.Fail -> {
+                log(ctx).add("brain", "All models failed: ${r.errors.joinToString("; ")}")
+                "Loki: brain offline right now (Mac and cloud not reachable). Commands still work, send HELP."
+            }
+        }
+    }
+
+    /** The system prompt. Only the schedule goes in, never vault data. */
+    fun systemPrompt(ctx: Context, includeSchedule: Boolean): ChatMsg {
+        val name = settings(ctx).ownerName
+        val today = LocalDate.now(zone)
+        val sched = if (includeSchedule) "\n" + dayText(ctx, today, "Today") + "\n" + dayText(ctx, today.plusDays(1), "Tomorrow") else ""
+        return ChatMsg(
+            "system",
+            "You are Loki, $name's personal assistant running on his phone. Replies may be sent as SMS to a " +
+                "basic phone, so keep them short and plain text. Current time: ${LocalDateTime.now(zone).withNano(0)}." + sched
+        )
+    }
+
+    suspend fun onOwnerCall(ctx: Context, source: String) {
+        val now = System.currentTimeMillis()
+        synchronized(this) {
+            if (now - lastOwnerCall < 60_000) return
+            lastOwnerCall = now
+        }
+        log(ctx).add("call-in", "Owner called ($source), sending today's schedule")
+        toOwner(ctx, dayText(ctx, LocalDate.now(zone), "Today"), "reply")
+    }
+
+    fun onOtherCall(ctx: Context, number: String, rejected: Boolean) {
+        val s = settings(ctx)
+        log(ctx).add("call-in", "Call from $number" + if (rejected) " (rejected)" else "")
+        if (!s.smsOtherCallers || !PhoneNumbers.looksLikeMobile(number)) return
+        val now = System.currentTimeMillis()
+        val key = PhoneNumbers.digits(number).takeLast(10)
+        synchronized(lastCallerSms) {
+            if (now - (lastCallerSms[key] ?: 0L) < 6 * 3600_000L) return
+            lastCallerSms[key] = now
+        }
+        val text = "This is ${s.ownerName}'s assistant, please text your message and I'll pass it on."
+        val ok = Sms.send(ctx, number, text)
+        log(ctx).add("sms-out", (if (ok) "Auto-reply sent to " else "Auto-reply FAILED to ") + number)
+        if (s.forwardOtherSms) toOwner(ctx, "Loki: missed call from $number", "forward")
+    }
+
+    /** For the "test in 1 minute" button. */
+    suspend fun addTestReminder(ctx: Context) {
+        reminders(ctx).add(System.currentTimeMillis() + 60_000L, "Loki test reminder")
+        log(ctx).add("test", "Test reminder set for 1 minute from now")
+        tick(ctx)
+    }
+}

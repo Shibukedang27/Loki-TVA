@@ -1,0 +1,9 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- a simple "L" with two horns -->
+    <path android:fillColor="#7CD992"
+        android:pathData="M40,34 L48,34 L48,66 L70,66 L70,74 L40,74 Z" />
+    <path android:fillColor="#E0C25A"
+        android:pathData="M38,34 L32,22 L44,30 Z M50,34 L56,22 L46,30 Z" />
+</vector>

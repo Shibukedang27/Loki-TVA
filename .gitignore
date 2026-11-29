@@ -1,0 +1,24 @@
+# build stuff
+.gradle/
+build/
+app/build/
+local.properties
+.idea/
+*.iml
+.DS_Store
+captures/
+.kotlin/
+
+# signing and secrets - never commit these
+*.jks
+*.keystore
+*.p12
+*.pem
+*.key
+keystore.properties
+signing.properties
+secrets.properties
+.env
+*.apk
+*.aab
+*.idsig
