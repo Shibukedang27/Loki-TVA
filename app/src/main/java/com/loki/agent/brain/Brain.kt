@@ -22,6 +22,17 @@ object Brain {
         return ProviderChain.run(s.providerConfigs(), { backend(ctx, s, it) }, msgs, maxTokens, only)
     }
 
+    /** Same chain, but [prefer] goes first (with [model] if set). Used by bots with their own model choice. */
+    fun chatPreferring(ctx: Context, msgs: List<ChatMsg>, maxTokens: Int, prefer: ProviderId?, model: String?, only: ProviderId? = null): LlmResult {
+        val s = Settings(ctx)
+        var configs = s.providerConfigs()
+        if (prefer != null) {
+            val first = configs.firstOrNull { it.id == prefer }?.let { if (!model.isNullOrBlank() && prefer != ProviderId.LOCAL) it.copy(model = model.trim()) else it }
+            if (first != null) configs = listOf(first) + configs.filter { it.id != prefer }
+        }
+        return ProviderChain.run(configs, { backend(ctx, s, it) }, msgs, maxTokens, only)
+    }
+
     /** For the Test buttons: one provider, a tiny question. */
     fun test(ctx: Context, id: ProviderId): String {
         val t0 = System.currentTimeMillis()
@@ -39,20 +50,23 @@ object ChatAgent {
     fun respond(ctx: Context, history: List<ChatMsg>, only: ProviderId?, includeSchedule: Boolean): ChatTurn {
         val s = Settings(ctx)
         val user = history.lastOrNull { it.role == "user" }?.content ?: ""
-        val system = com.loki.agent.agent.Agent.chatPrompt(ctx, includeSchedule)
-        val llm: (List<ChatMsg>) -> LlmResult = { Brain.chat(ctx, it, 700, only) }
-        if (com.loki.agent.brain.tools.Guard.outOfScope(user)) return ChatTurn(com.loki.agent.brain.tools.Guard.NO_ORDERS, null, null, "guard")
+        val env = com.loki.agent.agent.AndroidToolEnv(ctx)
+        val kinds = com.loki.agent.apps.AppId.entries.filter { s.appOn(it) }.map { it.kind }.toSet()
+        if (com.loki.agent.brain.tools.Guard.outOfScope(user, if (s.chatTools) kinds else emptySet()))
+            return ChatTurn(com.loki.agent.brain.tools.Guard.NO_ORDERS, null, null, "guard")
         if (!s.chatTools) {
+            val system = com.loki.agent.agent.Agent.chatPrompt(ctx, includeSchedule)
             // tools off: plain answers, still no fake "done"
-            val r = llm(listOf(ChatMsg("system", system.substringBefore("TOOLS.") + "You have no tools right now: never claim to have done anything."))+ history)
+            val r = Brain.chat(ctx, listOf(ChatMsg("system", system.substringBefore("TOOLS.") + "You have no tools right now: never claim to have done anything.")) + history, 700, only)
             return when (r) {
                 is LlmResult.Ok -> ChatTurn(com.loki.agent.brain.tools.Guard.clean(r.text.trim(), false, user), null,
                     if (com.loki.agent.brain.tools.FinanceNote.applies(user)) com.loki.agent.brain.tools.FinanceNote.NOTE else null, r.endpoint)
                 is LlmResult.Fail -> ChatTurn("No model answered, boss. Check CONFIG > Model or the cloud keys.", null, null, null, true)
             }
         }
-        val env = com.loki.agent.agent.AndroidToolEnv(ctx)
-        return ChatCore.respond(user, history, system, env, llm)
+        // the main chat is the FRIDAY bot: its tool list, daily cap, audit log and handoff to other bots
+        val host = com.loki.agent.bots.BotHost(ctx, includeSchedule, only)
+        return host.runner.respond(host.store.main(), user, history = history, saveHistory = false)
     }
 
     fun undo(ctx: Context, u: com.loki.agent.brain.tools.Undo) =

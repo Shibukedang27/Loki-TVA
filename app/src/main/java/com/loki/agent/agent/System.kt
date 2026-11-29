@@ -77,6 +77,8 @@ class AgentService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
+        // when he taps Pay / Book himself after a confirm card, the app's own confirmation shows up here
+        com.loki.agent.apps.LokiAccess.onConfirmed = { card, text -> ConfirmNotice.show(applicationContext, card, text) }
         super.onCreate()
         val type = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
         ServiceCompat.startForeground(this, NOTIF_ID, notification("Starting"), type)
@@ -142,5 +144,17 @@ class AgentService : Service() {
                 Agent.log(ctx).add("error", "Could not start service: ${e.javaClass.simpleName}")
             }
         }
+    }
+}
+
+
+/** "Swiggy shows: Order placed". Only ever said because the app showed it after his own tap. */
+object ConfirmNotice {
+    fun show(ctx: Context, card: com.loki.agent.apps.ConfirmCard, text: String) {
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel("apps", "App results", NotificationManager.IMPORTANCE_DEFAULT))
+        nm.notify(card.app.ordinal + 500, androidx.core.app.NotificationCompat.Builder(ctx, "apps").setSmallIcon(com.loki.agent.R.drawable.ic_stat_loki)
+            .setContentTitle("${card.app.label} shows: ${text.take(60)}")
+            .setContentText("That was your ${card.action} tap in ${card.app.label}. Loki only got it ready.").setAutoCancel(true).build())
     }
 }

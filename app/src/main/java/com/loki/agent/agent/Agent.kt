@@ -107,7 +107,10 @@ object Agent {
         val countdownWake = upcoming?.notifyAt?.let { it - s.glyphCountdownMinutes.coerceIn(1, 30) * 60_000L }
             ?.takeIf { s.glyphEnabled && s.glyphCountdown && it > now }
         // wake at least every 15 min so calendar edits get picked up
-        val next = minOf(result.nextWake ?: Long.MAX_VALUE, now + 15 * 60_000L, countdownWake ?: Long.MAX_VALUE)
+        // scheduled bots: their next run is a wake-up too (the run itself happens in background())
+        val botWake = try { com.loki.agent.bots.BotScheduler.nextWake(com.loki.agent.bots.BotStore(java.io.File(ctx.filesDir, "bots")).all(), now, zone) } catch (e: Exception) { null }
+            ?.takeIf { s.botsEnabled }
+        val next = minOf(result.nextWake ?: Long.MAX_VALUE, now + 15 * 60_000L, countdownWake ?: Long.MAX_VALUE, botWake ?: Long.MAX_VALUE)
         AlarmScheduler.scheduleAt(ctx, next)
         scope.launch { background(ctx) }
     }
@@ -119,6 +122,7 @@ object Agent {
         try {
             try { Jobs.maybeSummary(ctx) } catch (e: Exception) { log(ctx).add("error", "Summary: ${e.javaClass.simpleName}") }
             try { Pins.tick(ctx) } catch (e: Exception) { log(ctx).add("error", "Pins: ${e.javaClass.simpleName} ${e.message ?: ""}") }
+            try { com.loki.agent.bots.BotHost(ctx).tick() } catch (e: Exception) { log(ctx).add("error", "Bots: ${e.javaClass.simpleName} ${e.message ?: ""}") }
             if (settings(ctx).bridgeEnabled) {
                 try { pollMac(ctx) } catch (e: Exception) { log(ctx).add("error", "Mac poll: ${e.javaClass.simpleName}") }
             }
@@ -318,8 +322,22 @@ object Agent {
     }
 
     /** System prompt for the chat screen: full personality plus the tool list. */
-    fun chatPrompt(ctx: Context, includeSchedule: Boolean): String =
-        Persona.chat(settings(ctx).ownerName, LocalDateTime.now(zone).withNano(0).toString(), if (includeSchedule) scheduleText(ctx) else "")
+    fun chatPrompt(ctx: Context, includeSchedule: Boolean): String {
+        val s = settings(ctx)
+        return Persona.chat(s.ownerName, LocalDateTime.now(zone).withNano(0).toString(), if (includeSchedule) scheduleText(ctx) else "",
+            apps = com.loki.agent.apps.AppId.entries.filter { s.appOn(it) }.toSet())
+    }
+
+    /** Prompt for a bot: its own voice and only its tools. */
+    fun botPrompt(ctx: Context, bot: com.loki.agent.bots.Bot, others: List<com.loki.agent.bots.Bot>, includeSchedule: Boolean): String {
+        val s = settings(ctx)
+        val tools = com.loki.agent.bots.BotScope.effective(bot)
+        return Persona.chat(s.ownerName, LocalDateTime.now(zone).withNano(0).toString(), if (includeSchedule) scheduleText(ctx) else "",
+            apps = com.loki.agent.apps.AppId.entries.filter { s.appOn(it) }.toSet(), tools = tools,
+            voice = bot.persona.takeIf { !bot.main && it.isNotBlank() }?.let { "${bot.name}, one of Loki's bots. $it" },
+            extra = com.loki.agent.bots.BotPrompt.handoffSpec(bot, others) +
+                (if (com.loki.agent.bots.BotScope.GAME in tools) "\ngame_session(game: coc/minecraft, minutes)  - asks him to allow screen recording, then plays and records" else ""))
+    }
 
     suspend fun onOwnerCall(ctx: Context, source: String) {
         val now = System.currentTimeMillis()

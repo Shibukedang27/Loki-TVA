@@ -15,6 +15,7 @@ class FakeToolEnv(override var now: LocalDateTime = LocalDateTime.of(2026, 11, 3
     val deleted = mutableListOf<String>()
     val opened = mutableListOf<String>()
     val calls = mutableListOf<String>()
+    override var apps: com.loki.agent.apps.AppEnv? = null
 
     override fun addReminder(at: LocalDateTime, text: String): Long { calls += "add"; val id = nextId++; reminders[id] = at to text; return id }
     override fun removeReminder(id: Long): Boolean { calls += "remove"; return reminders.remove(id) != null }

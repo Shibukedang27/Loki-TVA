@@ -121,9 +121,15 @@ fun SetupScreen(modifier: Modifier, openSettings: () -> Unit, openPage: (String)
         StepRow("11. Offline model (about 2 GB, on Wi-Fi)", modelOk, if (modelOk) "Change" else "Download") { openPage("Model") }
         val keysOk = listOf(settings.groqKey, settings.geminiKey, settings.nvidiaKey).any { it.isNotBlank() }
         StepRow("12. Cloud keys: Groq / Gemini / NVIDIA (optional, faster)", keysOk, if (keysOk) "Change" else "Add") { openSettings() }
+        StepRow("13. App helper (accessibility: prices, ADD to cart, ride fares; never Pay or Book)",
+            com.loki.agent.apps.AndroidAppEnv.helperOn(), "Open") {
+            activityLauncher.launch(Intent(AndroidSettings.ACTION_ACCESSIBILITY_SETTINGS))
+        }
+        StepRow("14. Pick which apps Loki may use (all off by default)",
+            com.loki.agent.apps.AppId.entries.any { settings.appOn(it) }, "Apps") { openPage("Apps") }
         HudCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("13. Loki Browser", style = MaterialTheme.typography.titleSmall)
+                Text("15. Loki Browser", style = MaterialTheme.typography.titleSmall)
                 Text(
                     "Log in to Pinterest once here with email and password (not 'Continue with Google'). " +
                         "Pins are posted from this login. No computer needed.",
@@ -160,7 +166,7 @@ fun SetupScreen(modifier: Modifier, openSettings: () -> Unit, openPage: (String)
         }
         HudCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("14. App info", style = MaterialTheme.typography.titleSmall)
+                Text("16. App info", style = MaterialTheme.typography.titleSmall)
                 Text(
                     "Set Battery to 'Unrestricted'. If SMS, phone or notification access says 'Restricted setting', " +
                         "tap the 3 dots here and choose 'Allow restricted settings', then come back.",

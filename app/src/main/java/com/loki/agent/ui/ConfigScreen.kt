@@ -29,6 +29,9 @@ import com.loki.agent.web.BrowserActivity
 val CONFIG_PAGES = listOf(
     "Settings" to "Owner number, reminders, model chain and keys, pins, Glyph",
     "Setup" to "Permissions and first-run checks",
+    "Apps" to "Shopping, food, rides and Maps: what Loki may open, the app helper",
+    "Bots" to "Your bots: tools, schedules, caps, audit log",
+    "Game" to "Game sessions: record, play and cut a short",
     "Agenda" to "Calendar and reminders for the next few days",
     "Vault" to "Passwords, locked with your fingerprint",
     "Images" to "Make pictures with Gemini / NVIDIA, gallery and share",
@@ -41,7 +44,7 @@ val CONFIG_PAGES = listOf(
 
 /** CONFIG tab: a list of pages; each opens full screen with a back line on top. */
 @Composable
-fun ConfigScreen(modifier: Modifier, activity: FragmentActivity, page: String, open: (String) -> Unit) {
+fun ConfigScreen(modifier: Modifier, activity: FragmentActivity, page: String, botArg: String? = null, open: (String) -> Unit) {
     val ctx = LocalContext.current
     if (page.isNotEmpty()) {
         BackHandler { open("") }
@@ -54,6 +57,9 @@ fun ConfigScreen(modifier: Modifier, activity: FragmentActivity, page: String, o
             when (page) {
                 "Settings" -> SettingsScreen(m) { open(it) }
                 "Setup" -> SetupScreen(m, openSettings = { open("Settings") }, openPage = { open(it) })
+                "Apps" -> AppsScreen(m)
+                "Bots" -> BotsScreen(m, botArg)
+                "Game" -> GameScreen(m)
                 "Agenda" -> AgendaScreen(m)
                 "Vault" -> VaultScreen(m, activity)
                 "Images" -> ImagesScreen(m)

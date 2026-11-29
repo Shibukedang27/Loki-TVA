@@ -75,6 +75,88 @@ older `com.loki.app`.
 No analytics, no trackers. The only network calls are to the model and image providers you set
 up, Hugging Face for the model download, and the sites you open in Loki Browser.
 
+## New in 1.4
+
+### Apps: shopping, food, rides and Maps
+
+Loki can now use **Amazon, Swiggy, Zomato, Blinkit, Swiggy Instamart, Zepto, Google Maps, Rapido,
+Ola and Uber** from chat. Every app is **off** until you switch it on in CONFIG → Apps.
+
+**The hard rule: Loki never pays, never places an order and never books a ride.** It searches,
+compares, fills the cart or picks the ride, then shows a red *ready in <app> · your tap* card. You
+open the app from the card and tap Pay / Book yourself. There is no setting that changes this:
+
+- every tap inside another app goes through one check (`apps/SafeTap.kt`) that refuses anything
+  with pay, place order, checkout, confirm, book, request, slide, UPI, card, wallet and so on. The
+  accessibility helper checks the real button text (and its parent's) again before clicking;
+- OTP, CVV, card-number and UPI-PIN lines are dropped from the screen text before anything reads
+  it, and no payment details are ever stored;
+- a reply that says "ordered", "paid", "booked" or "order placed" is replaced with a correction,
+  even after a tool ran. The only time Loki mentions a confirmation is when the app itself showed
+  one after *your* tap (it then says "Swiggy shows: Order placed, that was your Pay tap").
+
+None of these apps has a public API for ordering, so it works like this:
+
+| App | How Loki drives it | Needs the app helper for |
+| --- | --- | --- |
+| Amazon | search link; official add-to-cart page for an ASIN (B0...) | reading prices, ADD from search |
+| Blinkit, Zepto, Instamart | search links | prices, ADD, cart count |
+| Swiggy | search link (or typing) | menu prices, ADD |
+| Zomato | no links: opens the app and types the search | everything |
+| Google Maps | official links: navigation, search, directions | reading places and travel time |
+| Uber | official link with pickup = current location and drop set | reading fares, picking a ride |
+| Ola | app link with the drop (best effort, may open on home) | reading fares, picking a ride |
+| Rapido | no links: opens the app and types the drop | everything |
+
+New chat tools: `search_products`, `compare_prices`, `food_search`, `add_to_cart`, `open_cart`,
+`ride_quote`, `book_ride_prepare`, `navigate`, `find_places`, `eta`. Common asks skip the model:
+"order me a pizza" (→ food search, nothing ordered), "get milk from blinkit", "book an uber to the
+airport" (→ ride picked, you book), "how much is a cab to college", "navigate to MG Road",
+"how long to reach the airport", "find coffee shops near me", "compare prices of amul butter".
+Results show as log lines under the tool call. "Added to cart" is only said when the cart count on
+screen really went up after the tap.
+
+**App helper.** The reading and tapping is an Android accessibility service called *Loki app
+helper*, limited to those ten apps plus the two games. Turn it on in Settings → Accessibility →
+Installed apps (Setup step 13). Without it, only the links work: Loki opens the right screen and
+you take it from there.
+
+### Bots
+
+CONFIG → Bots. Each bot has a name, a glyph, its own persona, a model (or the normal chain), a
+list of allowed tools, an optional schedule, its own chat history and notes, and a daily action
+cap. Templates: **Pin Maker**, **Job Watcher**, **Shopper**, **Study Buddy**, **Game Session**.
+Create, edit, clone, delete, chat with a bot, or *run task now*.
+
+- **FRIDAY** is the main bot and is the CHAT tab. It can hand a task to another bot with the
+  `handoff` tool and reports back with that bot's answer and tool lines. Only FRIDAY hands off,
+  and only one level deep.
+- Schedules: `daily 09:00`, `weekdays 18:30`, `weekends 10am`, `mon,wed 9:15`, `every 2h`, or
+  simple cron (`30 7 * * 1-5`). Nothing faster than every 15 minutes. A run missed by more than
+  30 minutes (phone off) is skipped, not caught up. Finished runs post a notification.
+- Same rules for every bot: only its own tools, the same never-pay guard, honest results, the
+  daily cap (refusals don't count) and an **audit log** of every tool call (CONFIG → Bots → audit
+  log).
+
+### Game sessions (opt-in)
+
+CONFIG → Game, or a bot made from the Game Session template. Loki opens **Clash of Clans** or
+**Minecraft (Bedrock)**, plays for a set time, records the screen and cuts a **30-60 s vertical
+short** into `Movies/Loki`. It never posts anything.
+
+- Recording uses Android's screen capture. Android shows its own *Start now* prompt for every
+  session, so a scheduled run waits for that tap (a notification takes you there).
+- Taps and swipes go through the app helper. Every few seconds a screenshot goes to a vision model
+  (Gemini or NVIDIA, your key from Settings) which answers with taps in JSON. Anything labelled buy,
+  gems, shop, offer, pass or a price is dropped. Without a key, or when the model fails, simple
+  built-in routines run (CoC: collect, train, attack; Minecraft: walk, mine, build).
+- Stops on the time limit, the STOP button in the notification, the model saying stop (login or
+  purchase screen), or when the game has been out of front for 30 s.
+- The edit (Media3 Transformer): idle parts are cut, calm parts sped up 2x, the busiest bits kept
+  to fit 60 s, a title on the first clip and short captions from what the bot was doing.
+- **Clash of Clans: Supercell's Terms of Service ban bots.** Accounts can be suspended or banned.
+  CoC stays blocked until you accept that warning in CONFIG → Game.
+
 ## New in 1.3
 
 **New look.** The whole app is a dark terminal / HUD style now: black screen, thin gauges, faint
@@ -185,8 +267,8 @@ Calling the agent phone from the owner number = instant `TODAY`.
 
 ## Install and set up on the phone
 
-1. Download `Loki-Agent-1.3.apk` (or the debug APK from the Actions tab) and open it. It updates
-   1.0-1.2 in place and keeps your data. Allow "Install unknown apps" for your browser/files app.
+1. Download `Loki-Agent-1.4.apk` (or the debug APK from the Actions tab) and open it. It updates
+   1.0-1.3 in place and keeps your data. Allow "Install unknown apps" for your browser/files app.
    If Play Protect warns, tap *More details → Install anyway*.
 2. Make sure the phone has a screen lock (PIN + fingerprint). The vault needs it, and pin jobs open
    over the lock screen so it can stay on.
@@ -212,6 +294,13 @@ Calling the agent phone from the owner number = instant `TODAY`.
        (Google blocks sign-in inside app browsers).
    12. App info → Battery → **Unrestricted**. Nothing OS is strict about background apps; skip this
        and reminders will stop after a while.
+   13. App helper (only if you want the apps or game sessions): Settings → Accessibility →
+       Installed apps → **Loki app helper** → On. If it's greyed out, do the *Allow restricted
+       settings* step from 3 first.
+   14. CONFIG → Apps: switch on the apps you want Loki to use and set the food default. Then try
+       "navigate to <somewhere>" or "get milk from blinkit" in CHAT.
+   15. Optional: CONFIG → Bots for your own bots, CONFIG → Game for game sessions (needs a Gemini or
+       NVIDIA key for the vision part, and the CoC warning accepted for Clash of Clans).
 4. Also on Nothing OS: open recents and lock the Loki card (long press → Lock), and keep the
    Google Calendar account syncing on this phone. In Gmail settings keep notifications on for the
    inbox (Loki only sees mail that makes a notification).
@@ -275,6 +364,21 @@ tokens by default (4096 possible), 4 threads by default (4-6).
 - Job alerts only see what shows as a notification. If Gmail groups or mutes a mail, Loki misses it.
   Notification text is short, so the SMS has the sender and subject, not the whole mail.
 - If a site asks for an OTP during login, it goes to that account's phone number.
+- **Apps:** none of the shopping, food or ride apps has a public ordering API, so reading prices and
+  tapping ADD works off the visible screen text. A layout change in an app can break it; Loki then
+  says it couldn't read the screen and leaves the app open for you. Prices compared across apps
+  don't include delivery fees, surge or coupons. The Ola link officially needs a partner token and
+  may just open the home screen. Geocoding the drop uses Android's Geocoder, which can pick the
+  wrong place for vague names, so check the drop before you book. Tested with fake screens in unit
+  tests, not against the live apps yet.
+- **Accessibility services** are something Google Play reviews strictly. This APK is sideloaded,
+  so that's not a problem here, but Android 13+ may need "Allow restricted settings" in App info
+  before the helper can be switched on.
+- **Game sessions:** the built-in routines tap fixed spots for a 20:9 phone in landscape, so they
+  are rough. Vision costs one API call every few seconds (free tiers run out). Android 14 asks for
+  screen-record permission every session; there is no way to make it permanent. No game audio is
+  recorded. Captions are plain text overlays, one per clip.
+- **Bots** share the phone's models, so many scheduled bots at the same minute queue up.
 - No on-device image generation: Stable Diffusion models are 1-2 GB more and slow on a phone, so
   images use the cloud providers only.
 
@@ -286,7 +390,8 @@ by SHA-256) the first time, and Nothing's Glyph library (also checked by SHA-256
 
 ```bash
 ./gradlew testDebugUnitTest   # commands, scheduler, vault crypto, provider chain, downloader,
-                              # images, pins, job alerts, flows, plus SMS/call handling on Robolectric
+                              # images, pins, job alerts, flows, app tools and never-pay rules,
+                              # bots, game sessions, plus SMS/call handling on Robolectric
 ./gradlew assembleDebug       # app/build/outputs/apk/debug/app-debug.apk
 ```
 
@@ -326,6 +431,11 @@ app/src/main/java/com/loki/agent/
   vault/   crypto, generator, encrypted storage
   data/    settings, encrypted values, reminders, calendar, action log
   ui/      Compose screens; ui/hud/ = colours, fonts and the HUD widgets (gauges, rings, buttons)
+  apps/    app tools (shopping, food, rides, Maps): deep links, screen parsing, SafeTap rules,
+           the accessibility helper and the confirm-watch
+  bots/    bot model, file store (chat, notes, audit), schedules, scope + caps, handoff, runner
+  game/    game sessions: vision action parser, scripted routines, the session loop, auto-edit
+           plan (unit tested), screen recording service and the Media3 export
   glyph/   Glyph lights: progress maths (unit tested), the Nothing SDK wrapper, on/off checks
   flow/    flow JSON parsing and the step runner (unit tested with a fake page)
   web/     Loki Browser, the job screen, WebView setup
@@ -334,6 +444,22 @@ app/src/main/cpp/   JNI wrapper around llama.cpp
 app/src/main/assets/flows/pinterest_pin.json   the pin posting flow
 mac/       old optional Mac scripts (bridge, pin planner, Gmail watcher), not needed any more
 ```
+
+## Planned for 1.5
+
+Not built yet, written down so it doesn't get lost.
+
+1. **Video editor** (CapCut / Final Cut style) on Media3 Transformer and Composition: multi-track
+   timeline (video, overlay, text, audio); trim, split, reorder, speed and ramps, transitions;
+   text and auto-captions with on-device speech-to-text (Vosk or whisper.cpp tiny); filters and
+   LUTs, crop, 9:16 / 1:1 / 16:9; music with volume ducking; keyframes for position and scale;
+   export up to 1080p60; undo/redo and project files; HUD style UI. Exposed as tools so Loki and
+   bots can edit (for example to replace the simple game-session auto-edit).
+2. **Hands-free phone control**: offline wake word (Vosk keyword or openWakeWord style) and
+   on-device speech-to-text, spoken replies in the FRIDAY voice; an accessibility agent that opens
+   apps, taps, scrolls and types from the accessibility node tree first and a vision model when
+   needed. Same no-auto-pay / no-auto-book rule with a spoken confirm, a stop word, and a
+   battery-aware on/off.
 
 ## Advanced: Mac bridge (optional, off by default)
 

@@ -18,6 +18,8 @@ data class ToolLog(
     val undo: Undo?,
     val at: Long,
     val image: String? = null,
+    val lines: List<String> = emptyList(),
+    val card: com.loki.agent.apps.ConfirmCard? = null,
 )
 
 data class ChatTurn(val reply: String, val tool: ToolLog?, val note: String?, val via: String?, val failed: Boolean = false)
@@ -37,11 +39,13 @@ object ChatCore {
         env: ToolEnv,
         llm: (List<ChatMsg>) -> LlmResult,
         clock: () -> Long = System::currentTimeMillis,
+        runner: (ToolCall) -> com.loki.agent.brain.tools.ToolResult = { ToolRunner.run(it, env) },
     ): ChatTurn {
         val note = if (FinanceNote.applies(userText)) FinanceNote.NOTE else null
-        Intents.guess(userText, env.now)?.let { return runTool(it, env, null, note, clock) }
+        val apps = env.apps?.let { a -> com.loki.agent.apps.AppId.entries.filter { a.enabled(it) }.toSet() } ?: emptySet()
+        Intents.guess(userText, env.now, apps)?.let { return runTool(it, env, null, note, clock, runner) }
         // food, rides, payments, shopping: no tool exists, so don't even let the model try to act it out
-        if (Guard.outOfScope(userText)) return ChatTurn(
+        if (Guard.outOfScope(userText, apps.map { it.kind }.toSet())) return ChatTurn(
             Guard.NO_ORDERS,
             ToolLog("> no_tool(\"" + userText.trim().take(50) + "\")", false, "NOT AVAILABLE · no tool for that", null, null, clock()),
             null, "guard",
@@ -54,14 +58,19 @@ object ChatCore {
         )
         val ok = r as LlmResult.Ok
         val call = ToolParser.parse(ok.text)
-        if (call != null) return runTool(call, env, ok.endpoint, note, clock)
+        if (call != null) return runTool(call, env, ok.endpoint, note, clock, runner)
         val text = Guard.clean(ok.text.trim(), toolRan = false, userText = userText)
         return ChatTurn(text, null, note, ok.endpoint)
     }
 
-    fun runTool(call: ToolCall, env: ToolEnv, via: String?, note: String?, clock: () -> Long = System::currentTimeMillis): ChatTurn {
-        val res = ToolRunner.run(call, env)
-        val log = ToolLog(call.pretty(), res.ok, res.status, res.detail, res.undo, clock(), res.image)
-        return ChatTurn(res.reply, log, note, via ?: "tool")
+    fun runTool(
+        call: ToolCall, env: ToolEnv, via: String?, note: String?, clock: () -> Long = System::currentTimeMillis,
+        runner: (ToolCall) -> com.loki.agent.brain.tools.ToolResult = { ToolRunner.run(it, env) },
+    ): ChatTurn {
+        val res = runner(call)
+        val log = ToolLog(call.pretty(), res.ok, res.status, res.detail, res.undo, clock(), res.image, res.lines, res.card)
+        // belt and braces: no tool reply may claim an order, payment or booking
+        val reply = if (Guard.claimsFinal(res.reply)) Guard.NOT_FINAL else res.reply
+        return ChatTurn(reply, log, note, via ?: "tool")
     }
 }

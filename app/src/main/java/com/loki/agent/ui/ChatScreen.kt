@@ -225,12 +225,37 @@ private fun ToolBox(t: ToolLog, m: ChatItem, onUndo: () -> Unit) {
         HudLogLine(t.call, color = Hud.Fg)
         HudLogLine((if (t.ok) "✓ " else "✕ ") + t.status + " · " + time, color = if (t.ok) Hud.Fg else Hud.RedText)
         t.detail?.let { HudLogLine(it, color = Hud.Muted) }
+        t.lines.forEach { HudLogLine("  › $it", color = Hud.Soft) }
         m.extra.forEach { (line, ok) -> HudLogLine(line, color = if (ok) Hud.Fg else Hud.RedText) }
+        t.card?.let { ConfirmCardView(it) }
         t.image?.let { p ->
             rememberThumb(p, 600)?.let { img ->
                 Image(img, null, Modifier.padding(top = 4.dp).fillMaxWidth().height(200.dp), contentScale = ContentScale.Crop)
             }
         }
         if (t.ok && t.undo != null && !m.undone) Row(Modifier.padding(top = 4.dp)) { HudBtn("undo") { onUndo() } }
+    }
+}
+
+
+/** Prepared cart / ride. Loki stops here: the Pay / Book tap happens in the real app, by him. */
+@Composable
+private fun ConfirmCardView(c: com.loki.agent.apps.ConfirmCard) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    com.loki.agent.ui.hud.HudFrame(Modifier.fillMaxWidth().padding(top = 6.dp), red = true, pad = 10.dp) {
+        com.loki.agent.ui.hud.HudLabel("ready in ${c.app.label} · your tap", color = Hud.RedText)
+        HudLogLine(c.title, color = Hud.Fg)
+        c.lines.forEach { HudLogLine("  $it", color = Hud.Soft) }
+        c.total?.let { HudLogLine("  total ₹$it (check fees and coupons in the app)", color = Hud.Fg) }
+        HudLogLine("Loki hasn't ${if (c.action == "Book") "booked" else "paid or ordered"} anything. Open ${c.app.label} and tap ${c.action} yourself if it looks right.", color = Hud.Muted)
+        Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            HudBtn("open ${c.app.label}") {
+                val i = c.link?.let { android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(it)).setPackage(c.app.pkg) }
+                    ?: ctx.packageManager.getLaunchIntentForPackage(c.app.pkg)
+                try { i?.let { ctx.startActivity(it.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } } catch (e: Exception) {
+                    ctx.packageManager.getLaunchIntentForPackage(c.app.pkg)?.let { ctx.startActivity(it) }
+                }
+            }
+        }
     }
 }

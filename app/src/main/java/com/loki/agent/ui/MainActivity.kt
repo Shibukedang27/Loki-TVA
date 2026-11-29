@@ -48,7 +48,8 @@ class MainActivity : FragmentActivity() {
         enableEdgeToEdge()
         AgentService.start(applicationContext)
         val start = startTab(intent?.getStringExtra("tab"))
-        setContent { HudTheme { LokiRoot(this, start.first, start.second) } }
+        val bot = intent?.getStringExtra("bot")
+        setContent { HudTheme { LokiRoot(this, start.first, start.second, bot) } }
     }
 }
 
@@ -56,11 +57,11 @@ class MainActivity : FragmentActivity() {
 fun startTab(extra: String?): Pair<Tab, String> {
     if (extra == null) return Tab.Home to ""
     Tab.entries.firstOrNull { it.name.equals(extra, true) }?.let { return it to "" }
-    return if (extra in CONFIG_PAGES.map { it.first }) Tab.Config to extra else Tab.Home to ""
+    return CONFIG_PAGES.map { it.first }.firstOrNull { it.equals(extra, true) }?.let { Tab.Config to it } ?: (Tab.Home to "")
 }
 
 @Composable
-fun LokiRoot(activity: FragmentActivity, start: Tab = Tab.Home, startPage: String = "") {
+fun LokiRoot(activity: FragmentActivity, start: Tab = Tab.Home, startPage: String = "", startBot: String? = null) {
     var tab by rememberSaveable { mutableStateOf(start) }
     var page by rememberSaveable { mutableStateOf(startPage) }
     val openPage: (String) -> Unit = { page = it; tab = Tab.Config }
@@ -74,7 +75,7 @@ fun LokiRoot(activity: FragmentActivity, start: Tab = Tab.Home, startPage: Strin
                     Tab.Home -> HomeScreen(m, openChat = { tab = Tab.Chat }, openPins = { tab = Tab.Pins }, openPage = openPage)
                     Tab.Chat -> ChatScreen(m)
                     Tab.Pins -> PinsScreen(m)
-                    Tab.Config -> ConfigScreen(m, activity, page) { page = it }
+                    Tab.Config -> ConfigScreen(m, activity, page, startBot) { page = it }
                 }
             }
             HudNav(tab) { t -> if (t == Tab.Config && tab == Tab.Config) page = ""; tab = t }

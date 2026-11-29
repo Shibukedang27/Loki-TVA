@@ -191,6 +191,30 @@ class Settings(context: Context) {
     var glyphPulse by bool("glyph_pulse", true)          // while posting a pin or thinking
     var glyphCountdownMinutes by int("glyph_countdown_min", 5)
 
+    // ---- apps (1.4): each one off until he switches it on ----
+    fun appOn(app: com.loki.agent.apps.AppId) = p.getBoolean("app_${app.name.lowercase()}", false)
+    fun setAppOn(app: com.loki.agent.apps.AppId, on: Boolean) = p.edit().putBoolean("app_${app.name.lowercase()}", on).apply()
+    var foodDefault: String
+        get() = p.getString("food_default", "SWIGGY") ?: "SWIGGY"
+        set(v) = p.edit().putString("food_default", v).apply()
+
+    // ---- bots ----
+    var botsEnabled by bool("bots_enabled", true)          // scheduled bots run on the alarm tick
+    var botNotify by bool("bot_notify", true)              // notification when a scheduled bot finishes
+
+    // ---- game sessions ----
+    var gameEnabled by bool("game_enabled", false)
+    var gameCocRiskOk by bool("game_coc_risk_ok", false)   // he read the Supercell ToS warning
+    var gameMinutes by int("game_minutes", 10)
+    var gameVision by bool("game_vision", true)
+    var gameVisionProvider: String
+        get() = p.getString("game_vision_provider", "GEMINI") ?: "GEMINI"
+        set(v) = p.edit().putString("game_vision_provider", v).apply()
+    var gameVisionModel: String
+        get() = p.getString("game_vision_model", "") ?: ""
+        set(v) = p.edit().putString("game_vision_model", v.trim()).apply()
+    var gameStepSeconds by int("game_step_s", 4)
+
     // ---- Advanced: Mac bridge (off unless switched on, the app works without it) ----
     var bridgeEnabled by bool("bridge_enabled", false)
     var bridgeUrl: String

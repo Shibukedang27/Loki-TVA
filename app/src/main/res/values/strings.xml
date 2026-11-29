@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="access_description">Lets Loki read prices and fares in Amazon, Swiggy, Zomato, Blinkit, Zepto, Google Maps, Rapido, Ola and Uber, type searches and tap ADD or pick a ride. It can never tap Pay, Place order, Book or Confirm: that last tap is always yours. Also lets an opt-in game session tap in Clash of Clans or Minecraft. Only works in those apps.</string>
+</resources>
