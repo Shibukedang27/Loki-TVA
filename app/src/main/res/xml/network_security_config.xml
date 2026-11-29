@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Ollama on the Mac is plain http over Tailscale (Tailscale already encrypts the link),
-     so cleartext has to be allowed. Groq and NVIDIA use https. -->
+<!-- Groq, Gemini, NVIDIA and Hugging Face are all https. Plain http stays allowed only because
+     the optional custom URL can be an Ollama box on your own Wi-Fi (http://192.168.x.x:11434). -->
 <network-security-config>
     <base-config cleartextTrafficPermitted="true" />
 </network-security-config>

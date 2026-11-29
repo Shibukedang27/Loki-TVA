@@ -21,8 +21,8 @@ import com.loki.agent.agent.Agent
 
 /**
  * Loki Browser. Log in to each site once here (cookies are kept, Loki never sees the
- * passwords), check what got posted, and "Dump page" sends the page's buttons and fields to
- * the Mac so a broken flow can be fixed. Background jobs wait while this screen is open.
+ * passwords), check what got posted, and "Dump page" saves the page's buttons and fields to
+ * Download/Loki so a broken flow can be fixed. Background jobs wait while this screen is open.
  */
 class BrowserActivity : ComponentActivity() {
     companion object { @Volatile var inUse = false }
@@ -109,9 +109,18 @@ class BrowserActivity : ComponentActivity() {
                  aria:e.getAttribute('aria-label')||'',ph:e.placeholder||'',text:(e.innerText||'').trim().slice(0,60)}}))})()"""
             )
             val msg = try {
-                val bridge = Agent.bridge(app) ?: throw IllegalStateException("Mac bridge not set up in Settings")
-                val file = bridge.dump(page.url(), dump ?: "[]")
-                "Page dump saved on the Mac: $file"
+                val name = "loki-dump-${System.currentTimeMillis()}.json"
+                val body = org.json.JSONObject().put("url", page.url()).put("elements", org.json.JSONArray(dump ?: "[]")).toString(2)
+                val values = android.content.ContentValues().apply {
+                    put(android.provider.MediaStore.Downloads.DISPLAY_NAME, name)
+                    put(android.provider.MediaStore.Downloads.MIME_TYPE, "application/json")
+                    put(android.provider.MediaStore.Downloads.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS + "/Loki")
+                }
+                val uri = app.contentResolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                    ?: throw IllegalStateException("couldn't create the file")
+                app.contentResolver.openOutputStream(uri)?.use { it.write(body.toByteArray()) }
+                Agent.bridge(app)?.let { b -> try { b.dump(page.url(), dump ?: "[]") } catch (e: Exception) { } }
+                "Saved Download/Loki/$name"
             } catch (e: Exception) {
                 "Dump failed: ${e.message}"
             }

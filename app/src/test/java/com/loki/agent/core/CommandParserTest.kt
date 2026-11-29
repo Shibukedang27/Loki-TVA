@@ -19,7 +19,13 @@ class CommandParserTest {
         assertEquals(Command.Ok, CommandParser.parse("Okay!", now))
     }
 
-    @Test fun macCommands() {
+    @Test fun imageCommand() {
+        assertEquals(Command.Image("a cosy study desk at night"), CommandParser.parse("IMAGE a cosy study desk at night", now))
+        assertEquals(Command.Image("red mug"), CommandParser.parse("img: red mug", now))
+        assertTrue(CommandParser.parse("image", now) is Command.Bad)
+    }
+
+    @Test fun phoneCommands() {
         assertEquals(Command.Sync, CommandParser.parse("sync", now))
         assertEquals(Command.Status, CommandParser.parse("Status", now))
         assertEquals(Command.Apps, CommandParser.parse("APPS", now))

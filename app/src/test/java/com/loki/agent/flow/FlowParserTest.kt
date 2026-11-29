@@ -55,7 +55,7 @@ class FlowParserTest {
 
     @Test fun realPinterestFlowFileParses() {
         // the flow shipped in mac/flows must always be valid
-        val f = listOf(File("../mac/flows/pinterest_pin.json"), File("mac/flows/pinterest_pin.json")).first { it.exists() }
+        val f = listOf(File("src/main/assets/flows/pinterest_pin.json"), File("app/src/main/assets/flows/pinterest_pin.json")).first { it.exists() }
         val o = org.json.JSONObject(f.readText())
         val steps = FlowParser.parseSteps(o.getJSONArray("steps"))
         assertEquals("open", steps.first().op)

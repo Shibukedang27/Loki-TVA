@@ -3,9 +3,14 @@ package com.loki.agent.agent
 import android.content.Context
 import com.loki.agent.bridge.BridgeClient
 import com.loki.agent.bridge.BridgeException
+import com.loki.agent.brain.Brain
 import com.loki.agent.brain.ChatMsg
-import com.loki.agent.brain.LlmClient
 import com.loki.agent.brain.LlmResult
+import com.loki.agent.brain.local.LocalLlm
+import com.loki.agent.images.ImageGen
+import com.loki.agent.jobs.Jobs
+import com.loki.agent.jobs.NotifWatcher
+import com.loki.agent.pins.Pins
 import com.loki.agent.comms.Caller
 import com.loki.agent.comms.Sms
 import com.loki.agent.core.AgendaItem
@@ -96,8 +101,25 @@ object Agent {
         // wake at least every 15 min so calendar edits get picked up
         val next = minOf(result.nextWake ?: Long.MAX_VALUE, now + 15 * 60_000L)
         AlarmScheduler.scheduleAt(ctx, next)
-        scope.launch { try { pollMac(ctx) } catch (e: Exception) { log(ctx).add("error", "Mac poll: ${e.javaClass.simpleName}") } }
+        scope.launch { background(ctx) }
     }
+
+    /** Slow work after each tick, off the scheduler lock: summary, pins, the optional Mac bridge. */
+    private val bgLock = Mutex()
+    private suspend fun background(ctx: Context) {
+        if (!bgLock.tryLock()) return // previous round still busy (planning pins can take a while)
+        try {
+            try { Jobs.maybeSummary(ctx) } catch (e: Exception) { log(ctx).add("error", "Summary: ${e.javaClass.simpleName}") }
+            try { Pins.tick(ctx) } catch (e: Exception) { log(ctx).add("error", "Pins: ${e.javaClass.simpleName} ${e.message ?: ""}") }
+            if (settings(ctx).bridgeEnabled) {
+                try { pollMac(ctx) } catch (e: Exception) { log(ctx).add("error", "Mac poll: ${e.javaClass.simpleName}") }
+            }
+        } finally {
+            bgLock.unlock()
+        }
+    }
+
+    fun sendToOwner(ctx: Context, text: String, tag: String): Boolean = toOwner(ctx, text, tag)
 
     private fun toOwner(ctx: Context, text: String, tag: String): Boolean {
         val owner = settings(ctx).ownerNumber
@@ -159,9 +181,18 @@ object Agent {
                 "Synced. Next 2 days: $cal calendar events, ${items.size - cal} reminders."
             }
             Command.Status -> statusText(ctx)
-            Command.Apps -> macCommand(ctx, "apps")
-            Command.PausePosts -> macCommand(ctx, "skip")
-            Command.ResumePosts -> macCommand(ctx, "resume")
+            Command.Apps -> Jobs.appsReply(ctx)
+            Command.PausePosts -> {
+                settings(ctx).pinsPaused = true
+                if (bridge(ctx) != null) macCommand(ctx, "skip")
+                "Pin posting paused. Send RESUME to start again."
+            }
+            Command.ResumePosts -> {
+                settings(ctx).pinsPaused = false
+                if (bridge(ctx) != null) macCommand(ctx, "resume")
+                "Pin posting back on."
+            }
+            is Command.Image -> imageReply(ctx, cmd.prompt)
             is Command.Bad -> cmd.reason
             is Command.Other -> if (settings(ctx).brainForOwnerSms) brainReply(ctx, cmd.text)
             else "Unknown command. " + CommandParser.HELP_TEXT
@@ -169,15 +200,27 @@ object Agent {
         if (reply != null) toOwner(ctx, AgendaText.clip(reply), "reply")
     }
 
-    /** Bridge client if the Mac URL and token are set, else null. */
+    /** IMAGE <prompt> by SMS: make it, save it to Pictures/Loki, text back where it went. */
+    private fun imageReply(ctx: Context, prompt: String): String {
+        val r = ImageGen.generate(ctx, prompt, 1024, 1024)
+        return if (r.file != null) {
+            log(ctx).add("image", "Made image by SMS via ${r.provider}: ${r.file.name}")
+            "Image done (${r.provider}), saved to Pictures/Loki as ${r.file.name}. Open Loki > More > Images to share it."
+        } else {
+            log(ctx).add("image", "Image by SMS failed: ${r.errors.joinToString("; ")}")
+            "Couldn't make the image: ${r.errors.firstOrNull() ?: "no provider"}".take(300)
+        }
+    }
+
+    /** Bridge client if the Advanced Mac bridge switch is on and URL + token are set, else null. */
     fun bridge(ctx: Context): BridgeClient? {
         val s = settings(ctx)
-        if (s.bridgeUrl.isBlank() || s.bridgeToken.isBlank()) return null
+        if (!s.bridgeEnabled || s.bridgeUrl.isBlank() || s.bridgeToken.isBlank()) return null
         return try { BridgeClient(s.bridgeUrl, s.bridgeToken) } catch (e: BridgeException) { null }
     }
 
     private fun macCommand(ctx: Context, text: String): String {
-        val b = bridge(ctx) ?: return "Mac bridge isn't set up in Loki settings."
+        val b = bridge(ctx) ?: return "Mac bridge is off."
         return try {
             b.command(text).ifBlank { "Mac sent an empty reply." }
         } catch (e: BridgeException) {
@@ -187,10 +230,16 @@ object Agent {
     }
 
     fun statusText(ctx: Context): String {
+        val st = settings(ctx)
         val phone = "Phone: " + (if (AgentService.running) "running" else "service stopped") +
             (if (nextAlertText.isNotBlank()) ", next $nextAlertText." else ", nothing coming up.")
-        val mac = if (bridge(ctx) == null) "Mac: not set up." else "Mac: " + macCommand(ctx, "status").removePrefix("Mac: ")
-        return "$phone $mac"
+        val model = if (LocalLlm.problem(st.localModelPath) == null) " Offline model ready." else " Offline model: not downloaded."
+        val pins = if (!st.pinsEnabled) " Pins off." else
+            " Pins: ${Pins.postedToday(ctx)}/${st.pinsPerDay} posted today" + (if (st.pinsPaused) ", paused." else ".") +
+                (Pins.waiting(ctx).let { if (it > 0) " $it to review." else "" })
+        val watch = if (NotifWatcher.enabled(ctx)) " Job alerts on." else " Job alerts need notification access."
+        val mac = if (bridge(ctx) == null) "" else " Mac: " + macCommand(ctx, "status").removePrefix("Mac: ")
+        return phone + model + pins + watch + mac
     }
 
     @Volatile private var lastMacPoll = 0L
@@ -203,7 +252,7 @@ object Agent {
     fun pollMac(ctx: Context, force: Boolean = false): String {
         val now = System.currentTimeMillis()
         if (!force && now - lastMacPoll < 15 * 60_000L) return "skipped"
-        val b = bridge(ctx) ?: return "Mac bridge not set up"
+        val b = bridge(ctx) ?: return "Mac bridge is off"
         lastMacPoll = now
         val msgs = try { b.outbox() } catch (e: BridgeException) {
             log(ctx).add("mac", "Poll failed: ${e.message}")
@@ -234,11 +283,11 @@ object Agent {
 
     private fun brainReply(ctx: Context, text: String): String {
         val msgs = listOf(systemPrompt(ctx, includeSchedule = true), ChatMsg("user", text))
-        return when (val r = LlmClient.chat(settings(ctx).endpoints(), msgs)) {
+        return when (val r = Brain.chat(ctx, msgs)) {
             is LlmResult.Ok -> { log(ctx).add("brain", "Answered via ${r.endpoint}"); r.text }
             is LlmResult.Fail -> {
                 log(ctx).add("brain", "All models failed: ${r.errors.joinToString("; ")}")
-                "Loki: brain offline right now (Mac and cloud not reachable). Commands still work, send HELP."
+                "Loki: no model answered (offline model not ready and no network). Commands still work, send HELP."
             }
         }
     }

@@ -5,7 +5,6 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 
-data class LlmEndpoint(val name: String, val baseUrl: String, val apiKey: String?, val model: String)
 data class ChatMsg(val role: String, val content: String)
 
 sealed class LlmResult {
@@ -13,7 +12,7 @@ sealed class LlmResult {
     data class Fail(val errors: List<String>) : LlmResult()
 }
 
-/** Minimal client for any OpenAI style /chat/completions endpoint (Ollama, Groq, NVIDIA). */
+/** Minimal client for any OpenAI style /chat/completions endpoint (Groq, Gemini, NVIDIA, Ollama...). */
 object LlmClient {
     fun chatUrl(base: String): String {
         val b = base.trim().trimEnd('/')
@@ -35,16 +34,19 @@ object LlmClient {
         return content.replace(thinkRe, "").trim()
     }
 
-    fun call(ep: LlmEndpoint, msgs: List<ChatMsg>, connectMs: Int = 6_000, readMs: Int = 90_000): String {
-        val conn = URL(chatUrl(ep.baseUrl)).openConnection() as HttpURLConnection
+    fun call(
+        baseUrl: String, apiKey: String?, model: String, msgs: List<ChatMsg>,
+        maxTokens: Int = 400, connectMs: Int = 8_000, readMs: Int = 90_000,
+    ): String {
+        val conn = URL(chatUrl(baseUrl)).openConnection() as HttpURLConnection
         try {
             conn.requestMethod = "POST"
             conn.connectTimeout = connectMs
             conn.readTimeout = readMs
             conn.doOutput = true
             conn.setRequestProperty("Content-Type", "application/json")
-            if (!ep.apiKey.isNullOrBlank()) conn.setRequestProperty("Authorization", "Bearer ${ep.apiKey}")
-            conn.outputStream.use { it.write(requestBody(ep.model, msgs).toByteArray()) }
+            if (!apiKey.isNullOrBlank()) conn.setRequestProperty("Authorization", "Bearer $apiKey")
+            conn.outputStream.use { it.write(requestBody(model, msgs, maxTokens).toByteArray()) }
             val code = conn.responseCode
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
             val text = stream?.bufferedReader()?.use { it.readText() } ?: ""
@@ -55,19 +57,6 @@ object LlmClient {
         }
     }
 
-    /** Tries each endpoint in order and returns the first answer. */
-    fun chat(endpoints: List<LlmEndpoint>, msgs: List<ChatMsg>): LlmResult {
-        if (endpoints.isEmpty()) return LlmResult.Fail(listOf("No model set up. Add the Mac URL or a key in Settings."))
-        val errors = mutableListOf<String>()
-        for (ep in endpoints) {
-            try {
-                val text = call(ep, msgs)
-                if (text.isNotBlank()) return LlmResult.Ok(text, ep.name)
-                errors += "${ep.name}: empty reply"
-            } catch (e: Exception) {
-                errors += "${ep.name}: ${e.javaClass.simpleName} ${e.message ?: ""}".trim()
-            }
-        }
-        return LlmResult.Fail(errors)
-    }
+    /** Backend for one OpenAI style provider. */
+    fun backend(c: ProviderConfig) = ChatBackend { msgs, max -> call(c.baseUrl, c.apiKey, c.model, msgs, max) }
 }

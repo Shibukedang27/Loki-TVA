@@ -30,3 +30,9 @@ mac/config.json
 mac/credentials.json
 mac/token.json
 mac/products.csv
+
+# native build output and model files
+.cxx/
+app/.cxx/
+*.gguf
+*.part

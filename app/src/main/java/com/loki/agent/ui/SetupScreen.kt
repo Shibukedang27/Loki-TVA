@@ -41,6 +41,8 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.loki.agent.agent.Agent
 import com.loki.agent.agent.AgentService
 import com.loki.agent.agent.AlarmScheduler
+import com.loki.agent.brain.local.LocalLlm
+import com.loki.agent.jobs.NotifWatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -56,7 +58,7 @@ private val PHONE_PERMS = arrayOf(
 
 @SuppressLint("BatteryLife")
 @Composable
-fun SetupScreen(modifier: Modifier, openSettings: () -> Unit) {
+fun SetupScreen(modifier: Modifier, openSettings: () -> Unit, openPage: (String) -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var refresh by remember { mutableIntStateOf(0) }
@@ -84,7 +86,7 @@ fun SetupScreen(modifier: Modifier, openSettings: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Text("Loki setup", style = MaterialTheme.typography.headlineSmall)
-        Text("Do these once, top to bottom. Green ticks mean done.", style = MaterialTheme.typography.bodyMedium)
+        Text("Do these once, top to bottom. Green ticks mean done. Everything runs on this phone, no computer needed.", style = MaterialTheme.typography.bodyMedium)
 
         StepRow("1. Owner number (your feature phone)", ownerOk, if (ownerOk) "Change" else "Set") { openSettings() }
         StepRow("2. Notifications", notifOk, "Allow") {
@@ -108,17 +110,34 @@ fun SetupScreen(modifier: Modifier, openSettings: () -> Unit) {
                 Intent(AndroidSettings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${ctx.packageName}"))
             )
         }
-        StepRow("9. Display over other apps (lets Mac jobs open by themselves)", AndroidSettings.canDrawOverlays(ctx), "Open") {
+        StepRow("9. Display over other apps (lets approved pins post by themselves)", AndroidSettings.canDrawOverlays(ctx), "Open") {
             activityLauncher.launch(
                 Intent(AndroidSettings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${ctx.packageName}"))
             )
         }
-        val bridgeOk = settings.bridgeUrl.isNotBlank() && settings.bridgeToken.isNotBlank()
-        StepRow("10. Mac bridge URL and token (optional)", bridgeOk, if (bridgeOk) "Change" else "Set") { openSettings() }
+        StepRow("10. Notification access (job alerts from Gmail, LinkedIn, Naukri...)", NotifWatcher.enabled(ctx), "Open") {
+            activityLauncher.launch(Intent(AndroidSettings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+        }
+        val modelOk = LocalLlm.problem(settings.localModelPath) == null
+        StepRow("11. Offline model (about 2 GB, on Wi-Fi)", modelOk, if (modelOk) "Change" else "Download") { openPage("Model") }
+        val keysOk = listOf(settings.groqKey, settings.geminiKey, settings.nvidiaKey).any { it.isNotBlank() }
+        StepRow("12. Cloud keys: Groq / Gemini / NVIDIA (optional, faster)", keysOk, if (keysOk) "Change" else "Add") { openSettings() }
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Mac bridge", style = MaterialTheme.typography.titleSmall)
-                Text("Test it first, then log in to your sites once in Loki Browser.", style = MaterialTheme.typography.bodySmall)
+                Text("13. Loki Browser", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    "Log in to Pinterest once here with email and password (not 'Continue with Google'). " +
+                        "Pins are posted from this login. No computer needed.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                OutlinedButton(onClick = {
+                    ctx.startActivity(Intent(ctx, com.loki.agent.web.BrowserActivity::class.java))
+                }) { Text("Open Loki Browser") }
+            }
+        }
+        if (settings.bridgeEnabled) Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Advanced: Mac bridge (optional)", style = MaterialTheme.typography.titleSmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = {
                         bridgeMsg = "Asking the Mac…"
@@ -137,17 +156,14 @@ fun SetupScreen(modifier: Modifier, openSettings: () -> Unit) {
                         }
                     }) { Text("Check Mac now") }
                 }
-                OutlinedButton(onClick = {
-                    ctx.startActivity(Intent(ctx, com.loki.agent.web.BrowserActivity::class.java))
-                }) { Text("Open Loki Browser") }
                 if (bridgeMsg.isNotEmpty()) Text(bridgeMsg, style = MaterialTheme.typography.bodySmall)
             }
         }
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("11. App info", style = MaterialTheme.typography.titleSmall)
+                Text("14. App info", style = MaterialTheme.typography.titleSmall)
                 Text(
-                    "Set Battery to 'Unrestricted'. If SMS or phone permission says 'Restricted setting', " +
+                    "Set Battery to 'Unrestricted'. If SMS, phone or notification access says 'Restricted setting', " +
                         "tap the 3 dots here and choose 'Allow restricted settings', then come back.",
                     style = MaterialTheme.typography.bodySmall
                 )

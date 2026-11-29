@@ -1,7 +1,12 @@
 package com.loki.agent.data
 
 import android.content.Context
-import com.loki.agent.brain.LlmEndpoint
+import com.loki.agent.brain.ProviderChain
+import com.loki.agent.brain.ProviderConfig
+import com.loki.agent.brain.ProviderId
+import com.loki.agent.images.ImageApi
+import com.loki.agent.images.ImageProviderConfig
+import com.loki.agent.images.ImageProviderId
 import com.loki.agent.core.EngineConfig
 import java.time.LocalTime
 
@@ -34,28 +39,147 @@ class Settings(context: Context) {
     var smsOtherCallers by bool("sms_other_callers", true)
     var brainForOwnerSms by bool("brain_owner_sms", false)
 
-    var macUrl: String
-        get() = p.getString("mac_url", "") ?: ""
-        set(v) = p.edit().putString("mac_url", v.trim()).apply()
-    var macModel: String
-        get() = p.getString("mac_model", "qwen2.5:7b") ?: "qwen2.5:7b"
-        set(v) = p.edit().putString("mac_model", v.trim()).apply()
+    // ---- chat models ----
+    /** Old builds called the custom endpoint "Mac URL", keep reading that key. */
+    var customUrl: String
+        get() = p.getString("custom_url", null) ?: p.getString("mac_url", "") ?: ""
+        set(v) = p.edit().putString("custom_url", v.trim()).apply()
+    var customKey: String
+        get() = secure.get("custom_key")
+        set(v) = secure.put("custom_key", v.trim())
     var groqKey: String
         get() = secure.get("groq_key")
         set(v) = secure.put("groq_key", v.trim())
-    var groqModel: String
-        get() = p.getString("groq_model", "llama-3.1-8b-instant") ?: "llama-3.1-8b-instant"
-        set(v) = p.edit().putString("groq_model", v.trim()).apply()
+    var geminiKey: String
+        get() = secure.get("gemini_key")
+        set(v) = secure.put("gemini_key", v.trim())
     var nvidiaKey: String
         get() = secure.get("nvidia_key")
         set(v) = secure.put("nvidia_key", v.trim())
-    var nvidiaModel: String
-        get() = p.getString("nvidia_model", "meta/llama-3.1-8b-instruct") ?: "meta/llama-3.1-8b-instruct"
-        set(v) = p.edit().putString("nvidia_model", v.trim()).apply()
+
+    fun key(id: ProviderId): String = when (id) {
+        ProviderId.GROQ -> groqKey
+        ProviderId.GEMINI -> geminiKey
+        ProviderId.NVIDIA -> nvidiaKey
+        ProviderId.CUSTOM -> customKey
+        ProviderId.LOCAL -> ""
+    }
+
+    fun setKey(id: ProviderId, v: String) = when (id) {
+        ProviderId.GROQ -> groqKey = v
+        ProviderId.GEMINI -> geminiKey = v
+        ProviderId.NVIDIA -> nvidiaKey = v
+        ProviderId.CUSTOM -> customKey = v
+        ProviderId.LOCAL -> Unit
+    }
+
+    fun model(id: ProviderId): String {
+        val old = when (id) { ProviderId.CUSTOM -> "mac_model"; else -> "" }
+        return p.getString("model_${id.name.lowercase()}", null)?.takeIf { it.isNotBlank() }
+            ?: (if (old.isNotEmpty()) p.getString(old, null) else null)?.takeIf { it.isNotBlank() }
+            ?: (if (id == ProviderId.GROQ) p.getString("groq_model", null) else null)?.takeIf { it.isNotBlank() }
+            ?: (if (id == ProviderId.NVIDIA) p.getString("nvidia_model", null) else null)?.takeIf { it.isNotBlank() }
+            ?: id.defaultModel
+    }
+
+    fun setModel(id: ProviderId, v: String) = p.edit().putString("model_${id.name.lowercase()}", v.trim()).apply()
+
+    /** Fallback order, saved as "LOCAL,GROQ,GEMINI,NVIDIA,CUSTOM". */
+    var providerOrder: List<ProviderId>
+        get() = ProviderChain.parseOrder(p.getString("provider_order", null))
+        set(v) = p.edit().putString("provider_order", v.joinToString(",") { it.name }).apply()
+
+    /** "" = go down the chain, otherwise the provider the chat screen uses only. */
+    var chatProvider: String
+        get() = p.getString("chat_provider", "") ?: ""
+        set(v) = p.edit().putString("chat_provider", v).apply()
+
+    fun providerConfigs(): List<ProviderConfig> = providerOrder.map { id ->
+        ProviderConfig(
+            id = id,
+            baseUrl = if (id == ProviderId.CUSTOM) customUrl else id.baseUrl,
+            apiKey = key(id),
+            model = model(id),
+        )
+    }
+
+    // ---- on-device model ----
+    var localModelPath: String
+        get() = p.getString("local_model_path", "") ?: ""
+        set(v) = p.edit().putString("local_model_path", v).apply()
+    var localContext by int("local_ctx", 2048)
+    var localThreads by int("local_threads", 4)
+    var localIdleMinutes by int("local_idle_min", 5)
+    var downloadWifiOnly by bool("download_wifi_only", true)
+
+    // ---- images ----
+    var imageOrder: List<ImageProviderId>
+        get() = ImageApi.parseOrder(p.getString("image_order", null))
+        set(v) = p.edit().putString("image_order", v.joinToString(",") { it.name }).apply()
+    var geminiImageModel: String
+        get() = p.getString("gemini_image_model", "")?.ifBlank { null } ?: ImageProviderId.GEMINI.defaultModel
+        set(v) = p.edit().putString("gemini_image_model", v.trim()).apply()
+    var nvidiaImageModel: String
+        get() = p.getString("nvidia_image_model", "")?.ifBlank { null } ?: ImageProviderId.NVIDIA.defaultModel
+        set(v) = p.edit().putString("nvidia_image_model", v.trim()).apply()
+    var customImageUrl: String
+        get() = p.getString("custom_image_url", "") ?: ""
+        set(v) = p.edit().putString("custom_image_url", v.trim()).apply()
+    var customImageKey: String
+        get() = secure.get("custom_image_key")
+        set(v) = secure.put("custom_image_key", v.trim())
+    var customImageModel: String
+        get() = p.getString("custom_image_model", "")?.ifBlank { null } ?: ImageProviderId.CUSTOM.defaultModel
+        set(v) = p.edit().putString("custom_image_model", v.trim()).apply()
+
+    fun imageConfigs(): List<ImageProviderConfig> = imageOrder.map { id ->
+        when (id) {
+            ImageProviderId.GEMINI -> ImageProviderConfig(id, id.baseUrl, geminiKey, geminiImageModel)
+            ImageProviderId.NVIDIA -> ImageProviderConfig(id, id.baseUrl, nvidiaKey, nvidiaImageModel)
+            ImageProviderId.CUSTOM -> ImageProviderConfig(id, customImageUrl, customImageKey, customImageModel)
+        }
+    }
+
+    // ---- pins ----
+    var amazonTag: String
+        get() = p.getString("amazon_tag", "") ?: ""
+        set(v) = p.edit().putString("amazon_tag", v.trim()).apply()
+    var disclosure: String
+        get() = p.getString("disclosure", null) ?: "As an Amazon Associate I earn from qualifying purchases."
+        set(v) = p.edit().putString("disclosure", v.trim()).apply()
+    var pinBoard: String
+        get() = p.getString("pin_board", "") ?: ""
+        set(v) = p.edit().putString("pin_board", v.trim()).apply()
+    var pinBrand: String
+        get() = p.getString("pin_brand", "") ?: ""
+        set(v) = p.edit().putString("pin_brand", v.trim()).apply()
+    var pinsPerDay by int("pins_per_day", 2)
+    var pinsEnabled by bool("pins_enabled", false)
+    var pinsPaused by bool("pins_paused", false)
+    var pinAutoApprove by bool("pin_auto_approve", false)
+    var pinImageMode: String
+        get() = p.getString("pin_image_mode", "PHOTO") ?: "PHOTO"
+        set(v) = p.edit().putString("pin_image_mode", v).apply()
+    var pinStyle: String
+        get() = p.getString("pin_style", "clean") ?: "clean"
+        set(v) = p.edit().putString("pin_style", v).apply()
+    var pinWriteWithModel by bool("pin_write_with_model", true)
+
+    // ---- job alerts from notifications ----
+    var watchNotifications by bool("watch_notifs", true)
+    var smsEveryJobNotif by bool("sms_every_job_notif", false)
+    var extraKeywords: String
+        get() = p.getString("extra_keywords", "") ?: ""
+        set(v) = p.edit().putString("extra_keywords", v.trim()).apply()
+    var eveningSummary by bool("evening_summary", true)
+    var summaryTime: String
+        get() = p.getString("summary_time", "20:00") ?: "20:00"
+        set(v) = p.edit().putString("summary_time", v.trim()).apply()
 
     var vaultAutoLockSeconds by int("vault_autolock", 120)
 
-    /** Mac bridge (mac/loki_bridge.py), e.g. http://100.x.y.z:8765 */
+    // ---- Advanced: Mac bridge (off unless switched on, the app works without it) ----
+    var bridgeEnabled by bool("bridge_enabled", false)
     var bridgeUrl: String
         get() = p.getString("bridge_url", "") ?: ""
         set(v) = p.edit().putString("bridge_url", v.trim()).apply()
@@ -63,14 +187,6 @@ class Settings(context: Context) {
         get() = secure.get("bridge_token")
         set(v) = secure.put("bridge_token", v.trim())
     var bridgeJobs by bool("bridge_jobs", true)
-
-    fun endpoints(): List<LlmEndpoint> = buildList {
-        if (macUrl.isNotBlank()) add(LlmEndpoint("Mac", macUrl, null, macModel))
-        val g = groqKey
-        if (g.isNotBlank()) add(LlmEndpoint("Groq", "https://api.groq.com/openai/v1", g, groqModel))
-        val n = nvidiaKey
-        if (n.isNotBlank()) add(LlmEndpoint("NVIDIA", "https://integrate.api.nvidia.com/v1", n, nvidiaModel))
-    }
 
     fun engineConfig() = EngineConfig(
         repeats = repeats.coerceIn(0, 5),

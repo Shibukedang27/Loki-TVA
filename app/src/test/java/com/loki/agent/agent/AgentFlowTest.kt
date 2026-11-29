@@ -7,11 +7,23 @@ import android.telephony.SmsManager
 import android.telephony.TelephonyManager
 import androidx.test.core.app.ApplicationProvider
 import com.loki.agent.data.SecureStore
+import com.loki.agent.images.ImageGen
+import com.loki.agent.images.ImageProviderId
+import com.loki.agent.jobs.JobAlerts
+import com.loki.agent.jobs.JobKind
+import com.loki.agent.jobs.JobNotif
+import com.loki.agent.jobs.Jobs
+import com.loki.agent.pins.PinStatus
+import com.loki.agent.pins.Pins
+import com.loki.agent.pins.Product
+import com.loki.agent.testutil.FakeHttp
+import com.loki.agent.testutil.Resp
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -36,6 +48,11 @@ class AgentFlowTest {
         return p.destinationAddress to p.text
     }
 
+    /** Newest text Loki tried to send the owner, read from the log (long texts can't go through Robolectric's SmsManager). */
+    private fun ownerText(): String? = Agent.log(app).recent().firstNotNullOfOrNull {
+        Regex("""^(SMS to owner: |SMS FAILED \(.*?\): )(.*)$""").find(it.text)?.groupValues?.get(2)
+    }
+
     private fun logText() = Agent.log(app).recent().joinToString("\n") { "${it.tag}: ${it.text}" }
 
     @Before fun setUp() {
@@ -47,6 +64,9 @@ class AgentFlowTest {
         shadowOf(app).grantPermissions(Manifest.permission.SEND_SMS, Manifest.permission.RECEIVE_SMS)
         Agent.settings(app).ownerNumber = owner
         Agent.log(app).clear()
+        app.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE).edit().clear().commit()
+        Agent.settings(app).ownerNumber = owner
+        Jobs.store(app).clear()
     }
 
     @After fun tearDown() { SecureStore.memoryOverride = null }
@@ -114,38 +134,145 @@ class AgentFlowTest {
         assertEquals("Synced. Next 2 days: 0 calendar events, 1 reminders.", lastSms()!!.second)
     }
 
-    @Test fun macCommandsWithoutBridge() = runBlocking {
+    @Test fun appsReadsTheLocalList() = runBlocking {
         Agent.onSms(app, owner, "APPS")
-        assertEquals("Mac bridge isn't set up in Loki settings.", lastSms()!!.second)
+        assertEquals("No job updates in the last 7 days.", ownerText()!!)
+        Jobs.onNotification(app, JobNotif(JobAlerts.GMAIL, "", "Acme HR", "Interview invite for Monday"))
+        Agent.onSms(app, owner, "apps")
+        assertTrue(ownerText()!!, ownerText()!!.startsWith("Last 7 days: 1 interview. Latest: Interview: Acme HR (Gmail)"))
     }
 
-    @Test fun macCommandsGoThroughBridge() = runBlocking {
+    @Test fun jobNotificationTextsOwnerOnce() {
+        val n = JobNotif(JobAlerts.GMAIL, "", "Acme HR", "Your offer letter is attached")
+        val a = Jobs.onNotification(app, n)
+        assertEquals(JobKind.OFFER, a!!.kind)
+        val (to, text) = lastSms()!!
+        assertEquals(owner, to)
+        assertEquals("Loki: Offer - Gmail: Acme HR: Your offer letter is attached", text)
+        // Gmail posts the same notification again when it updates: no second text, no second entry
+        assertNull(Jobs.onNotification(app, n))
+        assertEquals(1, Jobs.store(app).all().size)
+        // a plain job app update is logged but not texted
+        Jobs.onNotification(app, JobNotif("com.linkedin.android", "", "LinkedIn", "3 new jobs for you"))
+        assertEquals(2, Jobs.store(app).all().size)
+        assertEquals("Loki: Offer - Gmail: Acme HR: Your offer letter is attached", ownerText()!!)
+    }
+
+    @Test fun eveningSummaryOncePerDay() {
+        Jobs.onNotification(app, JobNotif(JobAlerts.GMAIL, "", "Acme", "Shortlisted for round 2"))
+        val today = java.time.LocalDate.now()
+        assertFalse(Jobs.maybeSummary(app, java.time.LocalTime.of(19, 59), today))
+        assertTrue(Jobs.maybeSummary(app, java.time.LocalTime.of(20, 1), today))
+        assertTrue(ownerText()!!, ownerText()!!.startsWith("Loki 8pm: 1 job update today. Shortlist: Acme (Gmail)."))
+        assertFalse(Jobs.maybeSummary(app, java.time.LocalTime.of(21, 0), today))
+    }
+
+    @Test fun pauseAndResumeArePhoneSettings() = runBlocking {
+        Agent.onSms(app, owner, "PAUSE")
+        assertEquals("Pin posting paused. Send RESUME to start again.", ownerText()!!)
+        assertTrue(Agent.settings(app).pinsPaused)
+        Agent.onSms(app, owner, "resume")
+        assertEquals("Pin posting back on.", ownerText()!!)
+        assertFalse(Agent.settings(app).pinsPaused)
+    }
+
+    @Test fun imageCommandWithoutProvider() = runBlocking {
+        Agent.onSms(app, owner, "IMAGE a red bicycle")
+        assertTrue(ownerText()!!, ownerText()!!.startsWith("Couldn't make the image: No image provider set up"))
+    }
+
+    @Test fun imageCommandSavesAndConfirms() = runBlocking {
+        val png = byteArrayOf(0x89.toByte(), 'P'.code.toByte(), 'N'.code.toByte(), 'G'.code.toByte(), 13, 10, 26, 10, 0, 0, 0, 13, 1, 2, 3)
+        val b64 = java.util.Base64.getEncoder().encodeToString(png)
+        val server = FakeHttp { Resp(200, """{"data":[{"b64_json":"$b64"}]}""".toByteArray()) }
+        try {
+            val s = Agent.settings(app)
+            s.customImageUrl = server.url + "/v1"
+            s.imageOrder = listOf(ImageProviderId.CUSTOM, ImageProviderId.GEMINI, ImageProviderId.NVIDIA)
+            Agent.onSms(app, owner, "image a red bicycle")
+            val text = ownerText()!!
+            assertTrue(text, text.startsWith("Image done (Custom /images/generations), saved to Pictures/Loki as loki_"))
+            assertEquals("a red bicycle", JSONObject(server.requests.single().body).getString("prompt"))
+            assertEquals("/v1/images/generations", server.requests.single().path)
+            assertTrue(ImageGen.gallery(app).single().readBytes().contentEquals(png))
+        } finally {
+            server.stop()
+        }
+    }
+
+    @Test fun macBridgeOnlyWhenSwitchedOn() = runBlocking {
         val fake = com.loki.agent.bridge.FakeBridge("tok-123")
         try {
-            Agent.settings(app).bridgeUrl = fake.url
-            Agent.settings(app).bridgeToken = "tok-123"
-            Agent.onSms(app, owner, "apps")
-            assertEquals("Latest: Acme - interview", lastSms()!!.second)
-            Agent.onSms(app, owner, "pause")
-            assertEquals("OK, no posting today.", lastSms()!!.second)
+            val s = Agent.settings(app)
+            s.bridgeUrl = fake.url
+            s.bridgeToken = "tok-123"
+            assertNull(Agent.bridge(app))          // off by default
             Agent.onSms(app, owner, "status")
-            assertTrue(logText(), logText().contains("Mac: Today: 2 posted, 0 failed, 3 queued."))
-            // alerts waiting on the Mac get texted to the owner
+            assertFalse(ownerText()!!.contains("Mac"))
+            s.bridgeEnabled = true
+            Agent.onSms(app, owner, "status")
+            assertTrue(ownerText()!!, ownerText()!!.contains("Mac: Today: 2 posted, 0 failed, 3 queued."))
             val summary = Agent.pollMac(app, force = true)
             assertTrue(summary, summary.startsWith("1 alerts"))
             assertTrue(logText().contains("SMS to owner: INTERVIEW: Acme - call on Monday"))
         } finally {
             fake.stop()
-            Agent.settings(app).bridgeUrl = ""
+            Agent.settings(app).bridgeEnabled = false
         }
     }
 
-    @Test fun bridgeTokenIsStoredEncrypted() {
-        Agent.settings(app).bridgeToken = "tok-xyz"
-        // goes through SecureStore (the in-memory stand-in here), never plain prefs
-        assertEquals("tok-xyz", SecureStore.memoryOverride!!["bridge_token"])
+    @Test fun keysAndTokensAreStoredEncrypted() {
+        val s = Agent.settings(app)
+        s.bridgeToken = "tok-xyz"
+        s.groqKey = "gsk_groq123"; s.geminiKey = "AIzaGem123"; s.nvidiaKey = "nvapi-nv123"; s.customKey = "ck-123"; s.customImageKey = "img-123"
+        val secrets = listOf("tok-xyz", "gsk_groq123", "AIzaGem123", "nvapi-nv123", "ck-123", "img-123")
+        assertTrue(SecureStore.memoryOverride!!.values.containsAll(secrets))
         val plain = app.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE).all
-        assertFalse(plain.values.any { it == "tok-xyz" })
+        assertFalse(plain.values.any { it in secrets })
+        assertEquals("gsk_groq123", s.key(com.loki.agent.brain.ProviderId.GROQ))
+        assertTrue(s.providerConfigs().none { it.toString().contains("123") })
+    }
+
+    @Test fun providerOrderAndModelsPersist() {
+        val s = Agent.settings(app)
+        assertEquals(com.loki.agent.brain.ProviderChain.DEFAULT_ORDER, s.providerOrder)
+        s.providerOrder = com.loki.agent.brain.ProviderChain.moveUp(s.providerOrder, com.loki.agent.brain.ProviderId.GEMINI)
+        assertEquals(com.loki.agent.brain.ProviderId.GEMINI, s.providerOrder[1])
+        assertEquals("gemini-2.5-flash", s.model(com.loki.agent.brain.ProviderId.GEMINI))
+        s.setModel(com.loki.agent.brain.ProviderId.GEMINI, "gemini-2.5-pro")
+        assertEquals("gemini-2.5-pro", s.model(com.loki.agent.brain.ProviderId.GEMINI))
+    }
+
+    @Test fun pinPlannerOnThePhone() {
+        val s = Agent.settings(app)
+        s.pinWriteWithModel = false   // no network in tests: product text is used
+        s.amazonTag = "mytag-21"
+        val photo = java.io.File(app.filesDir, "p.jpg")
+        android.graphics.Bitmap.createBitmap(600, 600, android.graphics.Bitmap.Config.ARGB_8888).also { b ->
+            photo.outputStream().use { b.compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, it) }
+        }
+        Pins.products(app).save(listOf(
+            Product("a", "Desk lamp", "Warm light for late study", "https://www.amazon.in/dp/B0LAMP", photo.path, tags = "desk"),
+            Product("b", "No photo idea", "Needs a generated image"),
+        ))
+        val morning = java.time.LocalDate.now().atTime(8, 0).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val r = Pins.planToday(app, force = true, now = morning)
+        val q = Pins.queue(app).all()
+        assertEquals(r, 1, q.size)            // the product without a photo is skipped (no image provider)
+        val pin = q.single()
+        assertEquals(PinStatus.REVIEW, pin.status)
+        assertEquals("https://www.amazon.in/dp/B0LAMP?tag=mytag-21", pin.link)
+        assertTrue(pin.description.endsWith(s.disclosure))
+        assertTrue(java.io.File(pin.image).length() > 0)
+        val job = JSONObject(Pins.jobJson(app, pin))
+        assertTrue(job.getString("id").startsWith("pin:"))
+        assertEquals("Desk lamp", job.getJSONObject("vars").getString("title"))
+        assertTrue(job.getJSONObject("vars").getString("image_b64").length > 100)
+        // a finished job marks the pin and the product
+        Pins.onJobResult(app, job.getString("id"), true, "")
+        assertEquals(PinStatus.POSTED, Pins.queue(app).get(pin.id)!!.status)
+        assertTrue(Pins.products(app).all().first { it.id == "a" }.lastPinned > 0)
+        assertEquals(1, Pins.postedToday(app))
     }
 
     @Test fun noOwnerNumberMeansNothingSent() = runBlocking {

@@ -15,12 +15,13 @@ import com.loki.agent.flow.FlowFormatException
 import com.loki.agent.flow.FlowParser
 import com.loki.agent.flow.FlowResult
 import com.loki.agent.flow.FlowRunner
+import com.loki.agent.pins.Pins
 import java.io.File
 
 /**
- * Opens by itself when the Mac hands over a job (like "post this pin"), runs the flow in a
- * real WebView, reports back to the Mac and closes. Shows over the lock screen, so the phone
- * can keep its PIN.
+ * Opens by itself when a job is due (posting an approved pin), runs the flow in a real WebView,
+ * records the result and closes. Shows over the lock screen, so the phone can keep its PIN.
+ * Jobs from the optional Mac bridge go through here too.
  */
 class FlowActivity : ComponentActivity() {
     companion object {
@@ -74,12 +75,17 @@ class FlowActivity : ComponentActivity() {
             }
             CookieManager.getInstance().flush()
             Agent.log(app).add("job", if (r.ok) "Done: $label" else "Failed: $label at step ${r.step}: ${r.error}")
-            val reported = try {
-                Agent.bridge(app)?.postResult(id, r.ok, r.step, r.error, r.url); id.isNotEmpty()
-            } catch (e: Exception) { false }
-            // the Mac texts failures itself; only text from here if it couldn't be told
-            if (!r.ok && !reported) {
-                Sms.send(app, Agent.settings(app).ownerNumber, "Loki: $label failed at step ${r.step}: ${r.error}".take(300))
+            if (id.startsWith("pin:")) {
+                Pins.onJobResult(app, id, r.ok, "step ${r.step}: ${r.error}")
+                if (!r.ok) Sms.send(app, Agent.settings(app).ownerNumber, "Loki: $label failed at step ${r.step}: ${r.error}".take(300))
+            } else {
+                val reported = try {
+                    Agent.bridge(app)?.postResult(id, r.ok, r.step, r.error, r.url); id.isNotEmpty() && Agent.bridge(app) != null
+                } catch (e: Exception) { false }
+                // the Mac texts failures itself; only text from here if it couldn't be told
+                if (!r.ok && !reported) {
+                    Sms.send(app, Agent.settings(app).ownerNumber, "Loki: $label failed at step ${r.step}: ${r.error}".take(300))
+                }
             }
             running = false
             runOnUiThread { finish() }

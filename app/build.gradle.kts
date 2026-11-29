@@ -20,8 +20,25 @@ android {
         applicationId = "com.loki.agent"
         minSdk = 29
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1"
+        versionCode = 3
+        versionName = "1.2"
+        // the offline model only runs on 64-bit ARM phones
+        ndk { abiFilters += "arm64-v8a" }
+        externalNativeBuild {
+            cmake {
+                arguments += listOf("-DCMAKE_BUILD_TYPE=Release", "-DANDROID_STL=c++_static")
+                // use a local llama.cpp checkout instead of downloading it: -PlokiLlamaDir=/path
+                (findProperty("lokiLlamaDir") as String?)?.let { arguments += "-DLOKI_LLAMA_DIR=$it" }
+            }
+        }
+    }
+
+    ndkVersion = "27.2.12479018"
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
     }
 
     signingConfigs {
@@ -62,6 +79,9 @@ android {
             it.systemProperty("robolectric.offline", "true")
             it.systemProperty("robolectric.dependency.dir", layout.buildDirectory.dir("robolectric-jars").get().asFile.absolutePath)
             it.dependsOn("copyRobolectricJars")
+            // optional: run the llama.cpp wrapper on this machine (see LocalLlmHostTest)
+            (findProperty("lokiLlmLib") as String?)?.let { v -> it.systemProperty("loki.llm.hostlib", v) }
+            (findProperty("lokiLlmModel") as String?)?.let { v -> it.systemProperty("loki.llm.model", v) }
         }
     }
     lint {

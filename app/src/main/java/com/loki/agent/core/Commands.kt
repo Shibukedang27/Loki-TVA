@@ -14,6 +14,7 @@ sealed class Command {
     object Apps : Command()
     object PausePosts : Command()
     object ResumePosts : Command()
+    data class Image(val prompt: String) : Command()
     data class Remind(val at: LocalDateTime, val text: String) : Command()
     data class Bad(val reason: String) : Command()
     data class Other(val text: String) : Command()
@@ -23,8 +24,8 @@ sealed class Command {
 object CommandParser {
     const val HELP_TEXT = "Loki commands: TODAY, TOMORROW, REMIND 18:30 call Ravi " +
         "(REMIND TOMORROW 08:00 text for tomorrow), SKIP = skip next reminder, " +
-        "OK = stop a reminder, SYNC = reload calendar, STATUS, APPS = job applications, " +
-        "PAUSE / RESUME = pin posting, HELP"
+        "OK = stop a reminder, SYNC = reload calendar, STATUS, APPS = job updates, " +
+        "IMAGE a cat on a bike = make a picture, PAUSE / RESUME = pin posting, HELP"
 
     private val remindRe = Regex(
         """^REMIND\s+(TOMORROW\s+)?(\d{1,2})(?:[:.](\d{2}))?\s*(AM|PM)?\s+(.+)$""",
@@ -47,6 +48,11 @@ object CommandParser {
             "RESUME", "RESUME POSTS" -> return Command.ResumePosts
         }
         if (word == "REMIND" || word.startsWith("REMIND ")) return parseRemind(text, now)
+        val img = Regex("""^(IMAGE|IMG|PICTURE)\b[:\s]*(.*)$""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)).find(text)
+        if (img != null) {
+            val prompt = img.groupValues[2].trim()
+            return if (prompt.length < 3) Command.Bad("Use: IMAGE a cosy study desk at night") else Command.Image(prompt.take(1000))
+        }
         return Command.Other(text)
     }
 

@@ -32,9 +32,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.loki.agent.agent.Agent
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.FilterChip
+import com.loki.agent.brain.Brain
 import com.loki.agent.brain.ChatMsg
-import com.loki.agent.brain.LlmClient
 import com.loki.agent.brain.LlmResult
+import com.loki.agent.brain.ProviderId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -52,6 +56,8 @@ fun ChatScreen(modifier: Modifier) {
     var busy by remember { mutableStateOf(false) }
     var withSchedule by remember { mutableStateOf(true) }
     var status by remember { mutableStateOf("") }
+    val settings = remember { Agent.settings(ctx) }
+    var provider by remember { mutableStateOf(settings.chatProvider) }
     val list = rememberLazyListState()
     val msgs = ChatHistory.messages
 
@@ -63,6 +69,11 @@ fun ChatScreen(modifier: Modifier) {
             Text("Share schedule", style = MaterialTheme.typography.bodySmall)
             Switch(withSchedule, { withSchedule = it }, Modifier.padding(start = 6.dp))
             TextButton(onClick = { msgs.clear(); status = "" }) { Text("Clear") }
+        }
+        Row(Modifier.horizontalScroll(rememberScrollState())) {
+            (listOf("" to "Auto") + settings.providerOrder.map { it.name to it.label }).forEach { (k, label) ->
+                FilterChip(provider == k, { provider = k; settings.chatProvider = k }, label = { Text(label) }, modifier = Modifier.padding(end = 6.dp))
+            }
         }
         if (status.isNotEmpty()) Text(status, style = MaterialTheme.typography.bodySmall)
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -90,13 +101,14 @@ fun ChatScreen(modifier: Modifier) {
                     msgs += ChatMsg("user", input.trim())
                     input = ""
                     busy = true
-                    status = "Thinking…"
+                    status = if (provider == "LOCAL" || (provider == "" && settings.providerOrder.first() == ProviderId.LOCAL)) "Thinking… (offline model, first answer takes longer)" else "Thinking…"
                     scope.launch {
                         val result = withContext(Dispatchers.IO) {
                             val history = msgs.takeLast(12)
-                            LlmClient.chat(
-                                Agent.settings(ctx).endpoints(),
-                                listOf(Agent.systemPrompt(ctx, withSchedule)) + history
+                            Brain.chat(
+                                ctx,
+                                listOf(Agent.systemPrompt(ctx, withSchedule)) + history,
+                                only = ProviderId.entries.firstOrNull { it.name == provider },
                             )
                         }
                         when (result) {

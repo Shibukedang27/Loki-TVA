@@ -22,14 +22,15 @@ class LlmClientTest {
         assertEquals("Hello there", LlmClient.parse(body))
     }
 
-    @Test fun noEndpointsFailsCleanly() {
-        assertTrue(LlmClient.chat(emptyList(), listOf(ChatMsg("user", "hi"))) is LlmResult.Fail)
-    }
-
     @Test fun unreachableFallsThrough() {
-        val eps = listOf(LlmEndpoint("Dead", "http://127.0.0.1:9/v1", null, "m"), LlmEndpoint("Dead2", "http://127.0.0.1:9/v1", null, "m"))
-        val r = LlmClient.chat(eps, listOf(ChatMsg("user", "hi")))
+        val cfgs = listOf(
+            ProviderConfig(ProviderId.CUSTOM, "http://127.0.0.1:9/v1", "", "m"),
+            ProviderConfig(ProviderId.GROQ, "http://127.0.0.1:9/v1", "gsk_testtesttesttest", "m"),
+        )
+        val r = ProviderChain.run(cfgs, { LlmClient.backend(it) }, listOf(ChatMsg("user", "hi")))
         assertTrue(r is LlmResult.Fail)
-        assertEquals(2, (r as LlmResult.Fail).errors.size)
+        val errs = (r as LlmResult.Fail).errors
+        assertEquals(2, errs.size)
+        assertTrue(errs.none { it.contains("gsk_test") })
     }
 }
