@@ -56,6 +56,13 @@ android {
     buildFeatures { compose = true }
     testOptions {
         unitTests.isIncludeAndroidResources = true
+        unitTests.all {
+            // Robolectric normally downloads its android jar in the middle of the test run,
+            // which kept failing on CI. Gradle fetches it up front instead (see copyRobolectricJars).
+            it.systemProperty("robolectric.offline", "true")
+            it.systemProperty("robolectric.dependency.dir", layout.buildDirectory.dir("robolectric-jars").get().asFile.absolutePath)
+            it.dependsOn("copyRobolectricJars")
+        }
     }
     lint {
         abortOnError = false
@@ -83,4 +90,17 @@ dependencies {
     testImplementation("org.json:json:20240303")
     testImplementation("org.robolectric:robolectric:4.14.1")
     testImplementation("androidx.test:core:1.6.1")
+}
+
+// The android jars Robolectric 4.14 asks for (sdk 34 for our tests, sdk 35 it loads as well).
+// Two configurations because Gradle would otherwise keep only the newer version.
+val robolectricSdk34 by configurations.creating
+val robolectricSdk35 by configurations.creating
+dependencies {
+    robolectricSdk34("org.robolectric:android-all-instrumented:14-robolectric-10818077-i7")
+    robolectricSdk35("org.robolectric:android-all-instrumented:15-robolectric-12650502-i7")
+}
+tasks.register<Copy>("copyRobolectricJars") {
+    from(robolectricSdk34, robolectricSdk35)
+    into(layout.buildDirectory.dir("robolectric-jars"))
 }
