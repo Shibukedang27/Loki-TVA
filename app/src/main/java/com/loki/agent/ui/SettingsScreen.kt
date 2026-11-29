@@ -1,5 +1,9 @@
 package com.loki.agent.ui
 
+import com.loki.agent.ui.hud.*
+import androidx.compose.ui.unit.sp
+import com.loki.agent.glyph.Glyph
+import androidx.compose.foundation.layout.Box
 import android.widget.Toast
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -11,14 +15,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -107,6 +106,16 @@ fun SettingsScreen(modifier: Modifier, openPage: (String) -> Unit = {}) {
     var bridgeToken by remember { mutableStateOf(s.bridgeToken) }
     var bridgeJobs by remember { mutableStateOf(s.bridgeJobs) }
     var testResult by remember { mutableStateOf("") }
+    val provTest = remember { mutableStateMapOf<ProviderId, String>() }
+    var smsSarcastic by remember { mutableStateOf(s.smsSarcastic) }
+    var chatTools by remember { mutableStateOf(s.chatTools) }
+    var chatHaptics by remember { mutableStateOf(s.chatHaptics) }
+    var glyphOn by remember { mutableStateOf(s.glyphEnabled) }
+    var glyphProgress by remember { mutableStateOf(s.glyphProgress) }
+    var glyphJob by remember { mutableStateOf(s.glyphJobFlash) }
+    var glyphCount by remember { mutableStateOf(s.glyphCountdown) }
+    var glyphPulse by remember { mutableStateOf(s.glyphPulse) }
+    var glyphMins by remember { mutableStateOf(s.glyphCountdownMinutes.toString()) }
 
     fun save(quiet: Boolean = false): Boolean {
         if (Settings.parseTime(brief) == null || Settings.parseTime(summaryAt) == null) {
@@ -136,6 +145,11 @@ fun SettingsScreen(modifier: Modifier, openPage: (String) -> Unit = {}) {
         s.watchNotifications = watch; s.smsEveryJobNotif = smsEvery; s.extraKeywords = extra
         s.eveningSummary = summaryOn; s.summaryTime = summaryAt
         s.vaultAutoLockSeconds = autoLock.toIntOrNull()?.coerceIn(15, 3600) ?: 120
+        s.smsSarcastic = smsSarcastic; s.chatTools = chatTools; s.chatHaptics = chatHaptics
+        s.glyphEnabled = glyphOn; s.glyphProgress = glyphProgress; s.glyphJobFlash = glyphJob
+        s.glyphCountdown = glyphCount; s.glyphPulse = glyphPulse
+        s.glyphCountdownMinutes = glyphMins.toIntOrNull()?.coerceIn(1, 30) ?: 5
+        if (!glyphOn) { Glyph.off(); Glyph.reset() }
         s.bridgeEnabled = bridgeOn; s.bridgeUrl = bridgeUrl; s.bridgeToken = bridgeToken; s.bridgeJobs = bridgeJobs
         Agent.log(ctx).add("settings", "Settings saved")
         scope.launch(Dispatchers.IO) { Agent.tick(ctx) }
@@ -153,9 +167,10 @@ fun SettingsScreen(modifier: Modifier, openPage: (String) -> Unit = {}) {
         modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text("Settings", style = MaterialTheme.typography.headlineSmall)
-        Button(onClick = { save() }, modifier = Modifier.fillMaxWidth()) { Text("Save") }
-        if (testResult.isNotEmpty()) Text(testResult, style = MaterialTheme.typography.bodySmall)
+        HudHeader("config // provider chain", "Config", "top = first")
+        Text("Ring shows response speed. Keys stay encrypted on this phone, boss.", style = Hud.body.copy(color = Hud.Soft, fontSize = 14.sp))
+        HudButton(onClick = { save() }, modifier = Modifier.fillMaxWidth()) { Text("SAVE") }
+        if (testResult.isNotEmpty()) HudLogLine("> $testResult")
 
         Section("You")
         Field("Owner number (feature phone, with +91)", owner, KeyboardType.Phone) { owner = it }
@@ -181,16 +196,33 @@ fun SettingsScreen(modifier: Modifier, openPage: (String) -> Unit = {}) {
         Section("Chat models (tried top to bottom)")
         Text("Keys are stored encrypted on this phone and never logged.", style = MaterialTheme.typography.bodySmall)
         order.forEachIndexed { i, id ->
-            Card(Modifier.fillMaxWidth()) {
+            HudCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("${i + 1}. ${id.label}", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                        TextButton(enabled = i > 0, onClick = { order = ProviderChain.moveUp(order, id) }) { Text("Up") }
-                        TextButton(enabled = i < order.size - 1, onClick = { order = ProviderChain.moveDown(order, id) }) { Text("Down") }
-                        TextButton(onClick = { runTest(id.label) { Brain.test(ctx, id) } }) { Text("Test") }
+                        val res = provTest[id]
+                        val ms = res?.let { Regex("(\\d+)\\s*ms").find(it)?.groupValues?.get(1)?.toFloatOrNull() }
+                        HudGauge("${i + 1}", ms?.let { (1f - it / 3000f).coerceIn(0.08f, 1f) } ?: 0f, "", size = 44.dp, red = res != null && ms == null)
+                        Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                            Text(id.label.uppercase(), style = Hud.mono.copy(color = Hud.Fg, fontSize = 15.sp, letterSpacing = 1.4.sp))
+                            val model = (models[id] ?: "").ifBlank { if (id == ProviderId.LOCAL) java.io.File(s.localModelPath).name.ifBlank { "no model" } else id.defaultModel }
+                            val keyText = if (id == ProviderId.LOCAL) "no key" else if ((keys[id] ?: "").isBlank()) "no key" else "key ····"
+                            HudLabel("${model.take(24)} · $keyText", size = 10.sp)
+                            HudLabel(res?.take(40) ?: if (id != ProviderId.LOCAL && (keys[id] ?: "").isBlank() && id != ProviderId.CUSTOM) "no key · tap to add" else "not tested",
+                                size = 10.sp, color = if (res != null && ms != null) Hud.Fg else Hud.RedText)
+                        }
+                        Column(horizontalAlignment = Alignment.End) {
+                            HudBtn("test") {
+                                provTest[id] = "testing…"
+                                runTest(id.label) { Brain.test(ctx, id).also { r -> provTest[id] = r.replace('\n', ' ') } }
+                            }
+                            Row {
+                                HudTextButton(enabled = i > 0, onClick = { order = ProviderChain.moveUp(order, id) }) { Text("▲") }
+                                HudTextButton(enabled = i < order.size - 1, onClick = { order = ProviderChain.moveDown(order, id) }) { Text("▼") }
+                            }
+                        }
                     }
                     when (id) {
-                        ProviderId.LOCAL -> TextButton(onClick = { openPage("Model") }) {
+                        ProviderId.LOCAL -> HudTextButton(onClick = { openPage("Model") }) {
                             Text(if (s.localModelPath.isBlank()) "No model yet: download one" else "Model: ${java.io.File(s.localModelPath).name}")
                         }
                         ProviderId.CUSTOM -> {
@@ -213,18 +245,19 @@ fun SettingsScreen(modifier: Modifier, openPage: (String) -> Unit = {}) {
         Field("Free memory after idle minutes", idle, KeyboardType.Number) { idle = it }
         Toggle("Download models on Wi-Fi only", wifiOnly) { wifiOnly = it }
 
-        Section("Image generation (tried top to bottom)")
+        Section("Image chain (tried top to bottom)")
+        HudLogLine(imgOrder.joinToString(" ▸ ") { it.label.uppercase() }, color = Hud.Fg)
         Text("Gemini and NVIDIA use the same keys as above.", style = MaterialTheme.typography.bodySmall)
         imgOrder.forEachIndexed { i, id ->
-            Card(Modifier.fillMaxWidth()) {
+            HudCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("${i + 1}. ${id.label}", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                        TextButton(enabled = i > 0, onClick = { imgOrder = imgOrder.toMutableList().also { l -> l[i] = l[i - 1]; l[i - 1] = id } }) { Text("Up") }
-                        TextButton(onClick = {
+                        HudTextButton(enabled = i > 0, onClick = { imgOrder = imgOrder.toMutableList().also { l -> l[i] = l[i - 1]; l[i - 1] = id } }) { Text("Up") }
+                        HudTextButton(onClick = {
                             runTest(id.label) {
                                 val r = ImageGen.generate(ctx, "a small potted plant on a wooden desk, soft light", 1024, 1024, toPictures = false, only = id)
-                                if (r.file != null) "${r.provider}: image OK (${r.file.length() / 1000} KB), it's in More > Images" else r.errors.joinToString("; ")
+                                if (r.file != null) "${r.provider}: image OK (${r.file.length() / 1000} KB), it's in CONFIG > Images" else r.errors.joinToString("; ")
                             }
                         }) { Text("Test") }
                     }
@@ -250,12 +283,12 @@ fun SettingsScreen(modifier: Modifier, openPage: (String) -> Unit = {}) {
         Text("Pin picture", style = MaterialTheme.typography.labelLarge)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf("PHOTO" to "Product photo", "GENERATED" to "Generated", "GENERATED_BG_PHOTO" to "Generated bg + photo").forEach { (k, l) ->
-                FilterChip(mode == k, { mode = k }, label = { Text(l) })
+                HudChip(mode == k, { mode = k }, label = { Text(l) })
             }
         }
         Text("Style for generated pictures", style = MaterialTheme.typography.labelLarge)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            PinText.STYLES.keys.forEach { k -> FilterChip(style == k, { style = k }, label = { Text(k) }) }
+            PinText.STYLES.keys.forEach { k -> HudChip(style == k, { style = k }, label = { Text(k) }) }
         }
         Toggle("Write pin title, description and hashtags with the model", writeModel) { writeModel = it }
 
@@ -265,6 +298,36 @@ fun SettingsScreen(modifier: Modifier, openPage: (String) -> Unit = {}) {
         Field("Extra keywords, comma separated", extra) { extra = it }
         Toggle("Evening summary SMS", summaryOn) { summaryOn = it }
         Field("Summary time (HH:MM)", summaryAt) { summaryAt = it }
+
+        Section("Persona and tools")
+        HudToggleRow("SMS sarcasm", "Short SMS replies get a dry edge. Off = plain and polite.", smsSarcastic) { smsSarcastic = it }
+        HudToggleRow("Chat tools · confirm after run", "Chat can set reminders, read the agenda, plan pins, make images, open sites. It only says done after the tool worked.", chatTools) { chatTools = it }
+        HudToggleRow("Haptics in chat", "Small buzz when a tool works or fails.", chatHaptics) { chatHaptics = it }
+
+        Section("Glyph lights (Nothing phones)")
+        val glyphHere = remember { Glyph.available() }
+        Text(
+            if (glyphHere) "Nothing phone found. Lights only work while Loki is open on screen (Nothing's rule for apps)."
+            else "No Glyph lights on this phone, so these switches do nothing here.",
+            style = Hud.body.copy(color = if (glyphHere) Hud.Soft else Hud.Muted, fontSize = 13.sp),
+        )
+        HudToggleRow("Use the Glyph lights", null, glyphOn) { glyphOn = it }
+        if (glyphOn) {
+            HudToggleRow("Progress bar", "Model download and image making on the camera ring.", glyphProgress) { glyphProgress = it }
+            HudToggleRow("Job alert flash", "Interview, offer, test or shortlist updates.", glyphJob) { glyphJob = it }
+            HudToggleRow("Reminder countdown", "Ring empties in the last minutes before an alert.", glyphCount) { glyphCount = it }
+            Field("Countdown minutes (1 to 30)", glyphMins, KeyboardType.Number) { glyphMins = it }
+            HudToggleRow("Pulse while busy", "Slow light while a pin posts or the model thinks.", glyphPulse) { glyphPulse = it }
+            HudBtn("test lights", enabled = glyphHere) {
+                if (save(quiet = true)) {
+                    testResult = "Glyph: progress, then a flash"
+                    scope.launch {
+                        for (p in 0..100 step 10) { Glyph.progress(ctx, p); kotlinx.coroutines.delay(150) }
+                        Glyph.progressDone(ctx); kotlinx.coroutines.delay(1800); Glyph.jobFlash(ctx)
+                    }
+                }
+            }
+        }
 
         Section("Vault")
         Field("Auto-lock after (seconds)", autoLock, KeyboardType.Number) { autoLock = it }
@@ -277,9 +340,9 @@ fun SettingsScreen(modifier: Modifier, openPage: (String) -> Unit = {}) {
             Toggle("Run browser jobs from the Mac", bridgeJobs) { bridgeJobs = it }
         }
 
-        Button(onClick = { save() }, modifier = Modifier.fillMaxWidth()) { Text("Save") }
+        HudButton(onClick = { save() }, modifier = Modifier.fillMaxWidth()) { Text("SAVE") }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = {
+            HudOutlineButton(onClick = {
                 runTest("Model chain") {
                     when (val r = Brain.chat(ctx, listOf(ChatMsg("user", "Reply with just: Loki online")), 20)) {
                         is LlmResult.Ok -> "${r.endpoint}: ${r.text}"
@@ -287,7 +350,7 @@ fun SettingsScreen(modifier: Modifier, openPage: (String) -> Unit = {}) {
                     }
                 }
             }) { Text("Test model chain") }
-            OutlinedButton(onClick = {
+            HudOutlineButton(onClick = {
                 runTest("SMS") {
                     val ok = Sms.send(ctx, s.ownerNumber, "Loki test SMS. Send HELP for commands.")
                     Agent.log(ctx).add("test", if (ok) "Test SMS sent to owner" else "Test SMS failed")
@@ -301,7 +364,10 @@ fun SettingsScreen(modifier: Modifier, openPage: (String) -> Unit = {}) {
 
 @Composable
 private fun Section(title: String) {
-    Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
+    Column(Modifier.padding(top = 14.dp)) {
+        HudLabel("// " + title, color = Hud.RedText, size = 12.sp)
+        HudDivider()
+    }
 }
 
 @Composable
@@ -316,9 +382,4 @@ private fun Field(
 }
 
 @Composable
-private fun Toggle(label: String, value: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, Modifier.weight(1f))
-        Switch(value, onChange)
-    }
-}
+private fun Toggle(label: String, value: Boolean, onChange: (Boolean) -> Unit) = HudToggleRow(label, null, value, onChange)

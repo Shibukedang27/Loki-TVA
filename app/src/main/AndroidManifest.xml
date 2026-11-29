@@ -1,5 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- the Glyph SDK says minSdk 33; Loki only calls it on Android 14+ Nothing phones -->
+    <uses-sdk tools:overrideLibrary="com.nothing.thirdparty" />
+
+    <!-- the Glyph service lives in this system package, Android 11+ needs it listed to bind -->
+    <queries>
+        <package android:name="com.nothing.thirdparty" />
+    </queries>
 
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
 
@@ -24,6 +33,8 @@
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- Glyph lights on Nothing phones (ignored on other phones) -->
+    <uses-permission android:name="com.nothing.ketchum.permission.ENABLE" />
 
     <application
         android:name=".LokiApp"
@@ -35,6 +46,8 @@
         android:networkSecurityConfig="@xml/network_security_config"
         android:supportsRtl="true"
         android:theme="@style/Theme.Loki">
+
+        <meta-data android:name="NothingKey" android:value="${nothingKey}" />
 
         <activity
             android:name=".ui.MainActivity"

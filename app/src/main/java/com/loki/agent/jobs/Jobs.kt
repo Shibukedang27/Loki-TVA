@@ -1,5 +1,6 @@
 package com.loki.agent.jobs
 
+import com.loki.agent.glyph.Glyph
 import android.content.Context
 import com.loki.agent.agent.Agent
 import com.loki.agent.pins.Pins
@@ -19,6 +20,7 @@ object Jobs {
         val a = JobAlerts.classify(n, now, JobAlerts.parseExtra(s.extraKeywords)) ?: return null
         if (!store(ctx).add(a)) return null
         Agent.log(ctx).add("jobs", "${a.kind.label} from ${a.source}: ${a.title}")
+        if (a.kind.urgent) Glyph.jobFlash(ctx)
         if (JobAlerts.instant(a, s.smsEveryJobNotif)) {
             if (store(ctx).takeSmsSlot(LocalDate.now(zone).toString())) Agent.sendToOwner(ctx, JobAlerts.smsLine(a), "jobs")
             else Agent.log(ctx).add("jobs", "Daily SMS limit reached, not texted")

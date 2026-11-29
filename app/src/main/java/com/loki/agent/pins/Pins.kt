@@ -216,6 +216,24 @@ object Pins {
         if (ok) products(ctx).markPinned(pin.productId, now)
     }
 
+    /** Writes new text and a new image for a pin still waiting for review. Returns a short status line. */
+    fun redo(ctx: Context, pinId: String): String {
+        val pin = queue(ctx).all().firstOrNull { it.id == pinId } ?: return "That pin is gone."
+        if (pin.status != PinStatus.REVIEW) return "Only pins waiting for review can be redone."
+        val product = products(ctx).all().firstOrNull { it.id == pin.productId } ?: return "Its product was deleted, skip it instead."
+        val (copy, via) = writeCopy(ctx, product)
+        val out = File(queue(ctx).imageDir, "${pin.id}_${System.currentTimeMillis()}.jpg")
+        val (img, note) = makeImage(ctx, product, copy.title, out)
+        if (img == null) return "Couldn't make a new image: $note"
+        val old = pin.image
+        val s = Agent.settings(ctx)
+        val affiliate = pin.link.contains("amazon.") || pin.link.contains("amzn.")
+        queue(ctx).update(pin.id) { it.copy(title = copy.title, description = PinText.description(copy, s.disclosure, affiliate), image = img.path, error = "") }
+        if (old != img.path) File(old).delete()
+        Agent.log(ctx).add("pins", "Redid pin ${pin.id}: text by $via, image $note")
+        return "New version ready (text by $via, $note)."
+    }
+
     fun postedToday(ctx: Context) = PinPlanner.postedOn(queue(ctx).all(), LocalDate.now(zone), zone)
     fun waiting(ctx: Context) = queue(ctx).all().count { it.status == PinStatus.REVIEW }
 }

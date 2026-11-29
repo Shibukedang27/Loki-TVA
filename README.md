@@ -46,7 +46,7 @@ older `com.loki.app`.
   - adds my Amazon Associates tag to Amazon links and the disclosure line to the description
     (the disclosure never gets cut, the description stays under 500 characters).
 
-  New pins wait in the **review queue** on the Pins tab: Approve or Skip each one. Auto-approve is
+  New pins wait in the **review queue** on the PINS tab: Approve or Skip each one. Auto-approve is
   off by default. Approved pins are posted at their time by the Loki Browser flow, never more than
   the daily cap.
 - **Job alerts.** Reads the notifications of Gmail, LinkedIn, Naukri, Indeed, Internshala and
@@ -68,12 +68,99 @@ older `com.loki.app`.
   in the browser with pauses of 0.8-2.5 s between steps and type a few letters at a time. Flows can
   only open https pages on the sites above. The Pinterest flow ships inside the app; if Pinterest
   changes its page, load a fixed flow file from Pins → *Load flow file*, no new APK needed.
-- **Action log.** Every SMS sent, call, command and error is listed under More → Log.
+- **Action log.** Every SMS sent, call, command and error is listed under CONFIG → Log.
 - **Keeps running.** Foreground service with a small notification, restarts after reboot and app
   updates, uses exact alarms, and also wakes every 15 minutes to pick up calendar changes.
 
 No analytics, no trackers. The only network calls are to the model and image providers you set
 up, Hugging Face for the model download, and the sites you open in Loki Browser.
+
+## New in 1.3
+
+**New look.** The whole app is a dark terminal / HUD style now: black screen, thin gauges, faint
+scanlines, square buttons and a dot-matrix font for big numbers. Four tabs at the bottom:
+
+- **HOME**: next event in a big ring with a countdown, gauges for pins, job updates, battery and
+  the offline model, a short status line from Loki built from real numbers, a quick input that goes
+  to chat, and the last few lines of the action log.
+- **CHAT**: chat with tool calls shown as log lines (see below).
+- **PINS**: the next pin waiting for review on top (image, slot, mode, board, text) with
+  Approve / Skip / Redo, then the rest of the queue and the products list.
+- **CONFIG**: Settings (model chain with Test and up/down, persona, Glyph), Setup, Agenda, Vault,
+  Images, Jobs, Model, Log, Loki Browser and Licences.
+
+Text colours were picked to pass WCAG AA (4.5:1 or better; there's a unit test for it). Buttons and
+tool results give small vibrations. Fonts are bundled, all under the SIL Open Font License:
+Doto (big numbers), Space Grotesk (body text) and Share Tech Mono (labels). The licence texts are
+in CONFIG → Licences.
+
+**Chat persona.** Chat has its own personality now: calm, a bit dry, loyal, calls me "boss" now
+and then, and gives full answers instead of one-liners. SMS replies stay short. There's a
+**SMS sarcasm** switch in Settings if you want the SMS side drier too (off by default).
+
+**Chat can actually do things now (tool calls).** The model can answer with one line of JSON like
+`{"tool":"add_reminder","args":{"date":"tomorrow","time":"10:00","text":"Submit DBMS"}}` and the
+app runs it. Only these tools exist:
+
+| Tool | What it does |
+| --- | --- |
+| `add_reminder` | adds a reminder (same as SMS REMIND) |
+| `cancel_reminder` | cancels the one reminder whose text matches |
+| `read_agenda` | reads today / tomorrow / a date |
+| `list_jobs` | job and internship updates from notifications |
+| `plan_pins` | plans today's pins into the review queue |
+| `pin_queue` | what's waiting or approved |
+| `post_next_pin` | posts the next pin that I already approved (never skips review) |
+| `make_image` | makes an image with the image chain |
+| `open_site` | opens a site from Loki Browser's list (Pinterest, Instagram, LinkedIn, ...) |
+
+How it behaves:
+
+- Simple requests like "remind me to submit the DBMS assignment tomorrow at 10" or "what's on
+  tomorrow" are caught by a few fixed patterns and go straight to the tool, so they work the same
+  even with the small offline model.
+- Every tool run shows up under the reply as `> add_reminder(...)` and `✓ OK · id r-118` (or
+  `✕ FAILED · ...` in red). Loki only says "done" after the tool really worked.
+- Reminders, cancelled reminders, planned pins and made images have an **Undo** button.
+- Anything else (email, payments, logins, ...) gets an honest "I can't do that from here" instead
+  of a made-up "done". If a normal answer still claims it did something ("reminder set", "access
+  granted", "I've sent ..."), that answer is replaced with an honest one.
+- Money questions (stocks, SIPs, mutual funds, crypto, tax, loans, ...) get a small
+  *Not financial advice* note under the answer.
+- Chat tools can be turned off in Settings (**Chat tools**); then chat only talks.
+
+**Glyph lights (Nothing Phone).** On a Nothing phone with Android 14 or newer, Loki can use the
+Glyph lights on the back. It's off by default: CONFIG → Settings → *Glyph lights* → **Use the
+Glyph lights**. Each use has its own switch:
+
+- progress on the camera ring while the offline model downloads or an image is being made
+  (image APIs don't report progress, so that bar is an estimate that jumps to full when it's done),
+- a short flash of all lights for important job updates (interview, offer, test, shortlist),
+- a countdown ring in the last few minutes before a reminder or event alert (5 minutes by
+  default), then a flash,
+- a slow pulse while a pin is being posted or chat is thinking.
+
+**Test lights** in the same section runs a quick progress bar and a flash. On other phones the
+switches do nothing and nothing breaks.
+
+Limits: Nothing only lets an app drive the lights **while it is open on screen**, so the countdown
+and job flash only show if Loki is in front at that moment (pin posting always is). The lights
+library is Nothing's Glyph Developer Kit. It has no licence file in its repo, so it is not stored
+in this repo: the build downloads it from Nothing's GitHub and checks its SHA-256.
+
+**Glyph key.** Nothing's docs say apps need an API key, except that the rule was dropped on
+Nothing OS 4.0 (Android 16) for every phone except the Phone (1). So:
+
+1. Check *Settings → About phone* on the Phone (2). If it says Nothing OS 4.0 or later, just turn
+   the switch on and press **Test lights**. Done.
+2. If the test shows nothing (older Nothing OS), ask Nothing for a key: email
+   GDKsupport@nothing.tech with what the app does, the package name `com.loki.agent` and the
+   SHA-1 of the release signing certificate. They reply with a key.
+3. Build with the key: `./gradlew assembleRelease -PlokiSigning=... -PlokiGlyphKey=THE_KEY`. The
+   key goes into the app manifest at build time and is never stored in the repo. Without
+   `-PlokiGlyphKey` the build uses Nothing's test key `test`, which only works with the
+   developer setting `adb shell settings put global nt_glyph_interface_debug_enable 1` (it turns
+   itself off after 48 hours, needs a computer).
 
 ## SMS commands (send from the owner number)
 
@@ -98,12 +185,12 @@ Calling the agent phone from the owner number = instant `TODAY`.
 
 ## Install and set up on the phone
 
-1. Download `Loki-Agent-1.2.apk` (or the debug APK from the Actions tab) and open it. It updates
-   1.0/1.1 in place and keeps your data. Allow "Install unknown apps" for your browser/files app.
+1. Download `Loki-Agent-1.3.apk` (or the debug APK from the Actions tab) and open it. It updates
+   1.0-1.2 in place and keeps your data. Allow "Install unknown apps" for your browser/files app.
    If Play Protect warns, tap *More details → Install anyway*.
 2. Make sure the phone has a screen lock (PIN + fingerprint). The vault needs it, and pin jobs open
    over the lock screen so it can stay on.
-3. Open **Loki Agent → Setup** and go top to bottom:
+3. Open **Loki Agent → CONFIG → Setup** and go top to bottom:
    1. Owner number: your feature phone number with +91.
    2. Notifications → Allow.
    3. SMS → Allow. Phone → Allow. Calendar → Allow.
@@ -117,7 +204,7 @@ Calling the agent phone from the owner number = instant `TODAY`.
    8. Notification access → turn on **Loki job alerts**.
    9. Offline model → **Download** Qwen2.5 3B (2.1 GB) on Wi-Fi. It keeps going with the screen
       off; if it stops, tap the button again and it resumes.
-   10. Cloud keys (optional, faster answers): More → Settings → Chat models. Paste a Groq key
+   10. Cloud keys (optional, faster answers): CONFIG → Settings → Chat models. Paste a Groq key
        (console.groq.com), a Gemini key (aistudio.google.com) and/or an NVIDIA key
        (build.nvidia.com) and press **Test** next to each. The Gemini and NVIDIA keys are also used
        for images.
@@ -129,13 +216,13 @@ Calling the agent phone from the owner number = instant `TODAY`.
    Google Calendar account syncing on this phone. In Gmail settings keep notifications on for the
    inbox (Loki only sees mail that makes a notification).
 5. Press **Test: reminder in 1 min**. The feature phone should get a text and a ring.
-   Reply `OK` and check More → Log.
+   Reply `OK` and check CONFIG → Log.
 6. If the phone sits on charge all day, turn on the battery charge limit (Battery → 80%) if your
    OS version has it.
 
 ### Pins
 
-1. More → Settings → Pins: Amazon tag (like `yourtag-21`), default board, brand line, pins per day,
+1. CONFIG → Settings → Pins: Amazon tag (like `yourtag-21`), default board, brand line, pins per day,
    picture type (product photo / generated / generated background + photo) and style. Save.
 2. Pins → Products: add products (title, description, link, board, tags, photo from the gallery)
    or **Import CSV** with the columns `title, description, link, board, tags`
@@ -195,7 +282,7 @@ tokens by default (4096 possible), 4 threads by default (4-6).
 
 Needs JDK 17, the Android SDK (platform 35), NDK 27.2.12479018 and CMake 3.22.1
 (`sdkmanager "ndk;27.2.12479018" "cmake;3.22.1"`). The build downloads llama.cpp v1.1.0 (checked
-by SHA-256) the first time.
+by SHA-256) the first time, and Nothing's Glyph library (also checked by SHA-256).
 
 ```bash
 ./gradlew testDebugUnitTest   # commands, scheduler, vault crypto, provider chain, downloader,
@@ -230,14 +317,16 @@ app/src/main/java/com/loki/agent/
   core/    command parser, scheduler logic, SMS text, OTP filter (plain Kotlin, unit tested)
   agent/   Agent glue, alarms, boot receiver, foreground service
   comms/   SMS send/receive, ringing, call screening
-  brain/   provider chain, OpenAI style client; local/ = llama.cpp wrapper, prompt formats,
-           model presets, resumable downloader
+  brain/   provider chain, OpenAI style client, chat persona, chat turn logic;
+           tools/ = tool call parsing, the tool list, quick patterns, the "no fake done" guard;
+           local/ = llama.cpp wrapper, prompt formats, model presets, resumable downloader
   images/  image provider requests and parsing, saving and sharing
   pins/    products, CSV, planner, pin text, overlay layout and drawing, review queue, posting
   jobs/    notification watcher, job alert rules, 8 pm summary
   vault/   crypto, generator, encrypted storage
   data/    settings, encrypted values, reminders, calendar, action log
-  ui/      Compose screens
+  ui/      Compose screens; ui/hud/ = colours, fonts and the HUD widgets (gauges, rings, buttons)
+  glyph/   Glyph lights: progress maths (unit tested), the Nothing SDK wrapper, on/off checks
   flow/    flow JSON parsing and the step runner (unit tested with a fake page)
   web/     Loki Browser, the job screen, WebView setup
   bridge/  client for the optional Mac bridge
@@ -249,7 +338,7 @@ mac/       old optional Mac scripts (bridge, pin planner, Gmail watcher), not ne
 ## Advanced: Mac bridge (optional, off by default)
 
 Version 1.1 used a Mac for pins and Gmail. All of that runs on the phone now. The code is still
-there if you ever want it: More → Settings → *Advanced: Mac bridge*, switch it on, enter the
-bridge URL and token, then the Setup tab shows **Test: Mac bridge**. The scripts are in `mac/`
+there if you ever want it: CONFIG → Settings → *Advanced: Mac bridge*, switch it on, enter the
+bridge URL and token, then CONFIG → Setup shows **Test: Mac bridge**. The scripts are in `mac/`
 (`bash setup_mac.sh`), with their own tests (`cd mac/tests && python3 -m unittest -v test_mac`).
 The bridge token travels in plain http, so only use it over Tailscale.

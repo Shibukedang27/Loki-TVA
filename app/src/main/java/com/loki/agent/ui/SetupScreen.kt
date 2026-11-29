@@ -1,5 +1,7 @@
 package com.loki.agent.ui
 
+import com.loki.agent.ui.hud.*
+import androidx.compose.foundation.layout.Box
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.role.RoleManager
@@ -21,10 +23,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -85,7 +84,7 @@ fun SetupScreen(modifier: Modifier, openSettings: () -> Unit, openPage: (String)
         modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Text("Loki setup", style = MaterialTheme.typography.headlineSmall)
+        HudHeader("loki // loki setup", "Loki setup")
         Text("Do these once, top to bottom. Green ticks mean done. Everything runs on this phone, no computer needed.", style = MaterialTheme.typography.bodyMedium)
 
         StepRow("1. Owner number (your feature phone)", ownerOk, if (ownerOk) "Change" else "Set") { openSettings() }
@@ -122,7 +121,7 @@ fun SetupScreen(modifier: Modifier, openSettings: () -> Unit, openPage: (String)
         StepRow("11. Offline model (about 2 GB, on Wi-Fi)", modelOk, if (modelOk) "Change" else "Download") { openPage("Model") }
         val keysOk = listOf(settings.groqKey, settings.geminiKey, settings.nvidiaKey).any { it.isNotBlank() }
         StepRow("12. Cloud keys: Groq / Gemini / NVIDIA (optional, faster)", keysOk, if (keysOk) "Change" else "Add") { openSettings() }
-        Card(Modifier.fillMaxWidth()) {
+        HudCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("13. Loki Browser", style = MaterialTheme.typography.titleSmall)
                 Text(
@@ -130,16 +129,16 @@ fun SetupScreen(modifier: Modifier, openSettings: () -> Unit, openPage: (String)
                         "Pins are posted from this login. No computer needed.",
                     style = MaterialTheme.typography.bodySmall
                 )
-                OutlinedButton(onClick = {
+                HudOutlineButton(onClick = {
                     ctx.startActivity(Intent(ctx, com.loki.agent.web.BrowserActivity::class.java))
                 }) { Text("Open Loki Browser") }
             }
         }
-        if (settings.bridgeEnabled) Card(Modifier.fillMaxWidth()) {
+        if (settings.bridgeEnabled) HudCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Advanced: Mac bridge (optional)", style = MaterialTheme.typography.titleSmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = {
+                    HudOutlineButton(onClick = {
                         bridgeMsg = "Asking the Mac…"
                         scope.launch {
                             bridgeMsg = withContext(Dispatchers.IO) {
@@ -149,7 +148,7 @@ fun SetupScreen(modifier: Modifier, openSettings: () -> Unit, openPage: (String)
                             }
                         }
                     }) { Text("Test: Mac bridge") }
-                    OutlinedButton(onClick = {
+                    HudOutlineButton(onClick = {
                         bridgeMsg = "Checking…"
                         scope.launch {
                             bridgeMsg = withContext(Dispatchers.IO) { Agent.pollMac(ctx.applicationContext, force = true) }
@@ -159,7 +158,7 @@ fun SetupScreen(modifier: Modifier, openSettings: () -> Unit, openPage: (String)
                 if (bridgeMsg.isNotEmpty()) Text(bridgeMsg, style = MaterialTheme.typography.bodySmall)
             }
         }
-        Card(Modifier.fillMaxWidth()) {
+        HudCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("14. App info", style = MaterialTheme.typography.titleSmall)
                 Text(
@@ -167,7 +166,7 @@ fun SetupScreen(modifier: Modifier, openSettings: () -> Unit, openPage: (String)
                         "tap the 3 dots here and choose 'Allow restricted settings', then come back.",
                     style = MaterialTheme.typography.bodySmall
                 )
-                OutlinedButton(onClick = {
+                HudOutlineButton(onClick = {
                     activityLauncher.launch(
                         Intent(AndroidSettings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}"))
                     )
@@ -180,8 +179,8 @@ fun SetupScreen(modifier: Modifier, openSettings: () -> Unit, openPage: (String)
             style = MaterialTheme.typography.titleSmall
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { AgentService.start(ctx.applicationContext); refresh++ }) { Text("Start agent") }
-            Button(onClick = {
+            HudButton(onClick = { AgentService.start(ctx.applicationContext); refresh++ }) { Text("START AGENT") }
+            HudButton(onClick = {
                 scope.launch {
                     withContext(Dispatchers.IO) { Agent.addTestReminder(ctx.applicationContext) }
                     Toast.makeText(ctx, "Test reminder in 1 minute. Your other phone should get a text and a ring.", Toast.LENGTH_LONG).show()
@@ -197,7 +196,7 @@ fun SetupScreen(modifier: Modifier, openSettings: () -> Unit, openPage: (String)
 
 @Composable
 private fun StepRow(label: String, done: Boolean, button: String, onClick: () -> Unit) {
-    Card(Modifier.fillMaxWidth()) {
+    HudCard(Modifier.fillMaxWidth()) {
         Row(
             Modifier.fillMaxWidth().padding(12.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -208,7 +207,7 @@ private fun StepRow(label: String, done: Boolean, button: String, onClick: () ->
                 Modifier.weight(1f),
                 color = if (done) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
             )
-            if (done) OutlinedButton(onClick = onClick) { Text(button) } else Button(onClick = onClick) { Text(button) }
+            if (done) HudOutlineButton(onClick = onClick) { Text(button) } else HudButton(onClick = onClick) { Text(button) }
         }
     }
 }

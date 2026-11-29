@@ -1,5 +1,7 @@
 package com.loki.agent.ui
 
+import com.loki.agent.ui.hud.*
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -11,12 +13,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -50,12 +49,12 @@ fun ImagesScreen(modifier: Modifier) {
     val files = remember(refresh) { ImageGen.gallery(app) }
 
     Column(modifier.fillMaxSize().padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Images", style = MaterialTheme.typography.headlineSmall)
+        HudHeader("loki // images", "Images")
         OutlinedTextField(prompt, { prompt = it }, Modifier.fillMaxWidth(), label = { Text("Describe the picture") }, maxLines = 4)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            SIZES.forEachIndexed { i, (name, _) -> FilterChip(size == i, { size = i }, label = { Text(name) }) }
+            SIZES.forEachIndexed { i, (name, _) -> HudChip(size == i, { size = i }, label = { Text(name) }) }
         }
-        Button(
+        HudButton(
             enabled = !busy && prompt.isNotBlank(),
             onClick = {
                 busy = true; status = "Generating… (10–40 s)"
@@ -86,8 +85,8 @@ private fun GalleryItem(f: File, onShare: () -> Unit, onDelete: () -> Unit) {
         if (img != null) Image(img, f.name, Modifier.fillMaxWidth().aspectRatio(img.width.toFloat() / img.height), contentScale = ContentScale.Crop)
         else Text("loading…", Modifier.padding(20.dp))
         Row {
-            TextButton(onClick = onShare) { Text("Share") }
-            TextButton(onClick = onDelete) { Text("Delete") }
+            HudTextButton(onClick = onShare) { Text("SHARE") }
+            HudTextButton(onClick = onDelete) { Text("DELETE") }
         }
     }
 }

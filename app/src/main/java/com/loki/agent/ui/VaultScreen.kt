@@ -1,5 +1,7 @@
 package com.loki.agent.ui
 
+import com.loki.agent.ui.hud.*
+import androidx.compose.foundation.layout.Box
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
@@ -29,14 +31,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -174,19 +172,19 @@ fun VaultScreen(modifier: Modifier, activity: FragmentActivity) {
         }
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Vault", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
-            if (unlocked) TextButton(onClick = { lock() }) { Text("Lock") }
+            Box(Modifier.weight(1f)) { HudHeader("loki // vault", "Vault") }
+            if (unlocked) HudTextButton(onClick = { lock() }) { Text("LOCK") }
         }
         if (!unlocked) {
             Text("Passwords are encrypted with a key kept in the phone's secure hardware. Unlock with fingerprint or screen lock.")
-            Button(onClick = { unlock() }, modifier = Modifier.padding(top = 12.dp)) { Text("Unlock") }
+            HudButton(onClick = { unlock() }, modifier = Modifier.padding(top = 12.dp)) { Text("UNLOCK") }
             return@Column
         }
         if (version < 0) return@Column
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Button(onClick = { editing = VaultEntry(title = "") }) { Text("Add") }
-            OutlinedButton(onClick = { pickerOpen = true; exportLauncher.launch("loki-vault-backup.lvb") }) { Text("Export") }
-            OutlinedButton(onClick = { pickerOpen = true; importLauncher.launch(arrayOf("*/*")) }) { Text("Import") }
+            HudButton(onClick = { editing = VaultEntry(title = "") }) { Text("ADD") }
+            HudOutlineButton(onClick = { pickerOpen = true; exportLauncher.launch("loki-vault-backup.lvb") }) { Text("EXPORT") }
+            HudOutlineButton(onClick = { pickerOpen = true; importLauncher.launch(arrayOf("*/*")) }) { Text("IMPORT") }
         }
         OutlinedTextField(search, { search = it }, Modifier.fillMaxWidth().padding(vertical = 6.dp),
             label = { Text("Search") }, singleLine = true)
@@ -233,16 +231,16 @@ fun VaultScreen(modifier: Modifier, activity: FragmentActivity) {
 @Composable
 private fun EntryCard(ctx: Context, e: VaultEntry, onEdit: () -> Unit) {
     var show by remember { mutableStateOf(false) }
-    Card(Modifier.fillMaxWidth().clickable { onEdit() }) {
+    HudCard(Modifier.fillMaxWidth().clickable { onEdit() }) {
         Column(Modifier.padding(12.dp)) {
             Text(e.title, style = MaterialTheme.typography.titleMedium)
             if (e.username.isNotBlank()) Text(e.username, style = MaterialTheme.typography.bodySmall)
             if (e.url.isNotBlank()) Text(e.url, style = MaterialTheme.typography.bodySmall)
             Text(if (show) e.password else "••••••••", fontFamily = FontFamily.Monospace)
             Row {
-                TextButton(onClick = { show = !show }) { Text(if (show) "Hide" else "Show") }
-                if (e.username.isNotBlank()) TextButton(onClick = { copySensitive(ctx, "Username", e.username) }) { Text("Copy user") }
-                TextButton(onClick = { copySensitive(ctx, "Password", e.password) }) { Text("Copy password") }
+                HudTextButton(onClick = { show = !show }) { Text(if (show) "Hide" else "Show") }
+                if (e.username.isNotBlank()) HudTextButton(onClick = { copySensitive(ctx, "Username", e.username) }) { Text("COPY USER") }
+                HudTextButton(onClick = { copySensitive(ctx, "Password", e.password) }) { Text("COPY PASSWORD") }
             }
         }
     }
@@ -270,7 +268,7 @@ private fun EditDialog(e: VaultEntry, onDismiss: () -> Unit, onDelete: () -> Uni
                     OutlinedTextField(length, { length = it }, label = { Text("Len") }, singleLine = true,
                         modifier = Modifier.width(70.dp), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                     Checkbox(symbols, { symbols = it }); Text("!@#")
-                    TextButton(onClick = {
+                    HudTextButton(onClick = {
                         pass = PasswordGenerator.generate(length.toIntOrNull()?.coerceIn(8, 64) ?: 20, symbols = symbols)
                     }) { Text("Generate") }
                 }
@@ -279,14 +277,14 @@ private fun EditDialog(e: VaultEntry, onDismiss: () -> Unit, onDelete: () -> Uni
             }
         },
         confirmButton = {
-            TextButton(enabled = title.isNotBlank(), onClick = {
+            HudTextButton(enabled = title.isNotBlank(), onClick = {
                 onSave(e.copy(title = title.trim(), username = user.trim(), password = pass, url = url.trim(), notes = notes))
             }) { Text("Save") }
         },
         dismissButton = {
             Row {
-                if (e.title.isNotEmpty()) TextButton(onClick = onDelete) { Text("Delete") }
-                TextButton(onClick = onDismiss) { Text("Cancel") }
+                if (e.title.isNotEmpty()) HudTextButton(onClick = onDelete) { Text("DELETE") }
+                HudTextButton(onClick = onDismiss) { Text("CANCEL") }
             }
         }
     )
@@ -309,7 +307,7 @@ private fun PassphraseDialog(mode: String, onDismiss: () -> Unit, onOk: (CharArr
                     visualTransformation = PasswordVisualTransformation())
             }
         },
-        confirmButton = { TextButton(enabled = ok, onClick = { onOk(p1.toCharArray()); p1 = ""; p2 = "" }) { Text("OK") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+        confirmButton = { HudTextButton(enabled = ok, onClick = { onOk(p1.toCharArray()); p1 = ""; p2 = "" }) { Text("OK") } },
+        dismissButton = { HudTextButton(onClick = onDismiss) { Text("CANCEL") } }
     )
 }

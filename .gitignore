@@ -36,3 +36,6 @@ mac/products.csv
 app/.cxx/
 *.gguf
 *.part
+
+# Glyph SDK is downloaded at build time (no licence to redistribute it here)
+app/libs-ext/

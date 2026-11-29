@@ -1,5 +1,6 @@
 package com.loki.agent.web
 
+import com.loki.agent.glyph.Glyph
 import android.os.Bundle
 import android.view.WindowManager
 import android.webkit.CookieManager
@@ -38,8 +39,8 @@ class FlowActivity : ComponentActivity() {
         setTurnScreenOn(true)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        status = TextView(this).apply { text = "Loki is working…"; setPadding(24, 24, 24, 24) }
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(HudViews.BLACK) }
+        status = HudViews.status(TextView(this)).apply { text = "> LOKI IS WORKING…"; setPadding(24, 24, 24, 24) }
         root.addView(status)
         web = WebView(this)
         Web.setup(web, desktop = true)
@@ -56,6 +57,7 @@ class FlowActivity : ComponentActivity() {
         jobFile.delete()
         running = true
         val app = applicationContext
+        Glyph.pulse(app, true)
 
         Thread {
             var id = ""
@@ -65,7 +67,7 @@ class FlowActivity : ComponentActivity() {
                 id = job.id; label = job.label
                 Agent.log(app).add("job", "Started: $label")
                 FlowRunner(WebViewPage(web), Web.FLOW_HOSTS, log = { line ->
-                    runOnUiThread { status.text = "$label\n$line" }
+                    runOnUiThread { status.text = "> ${label.uppercase()}\n$line" }
                 }).run(job)
             } catch (e: FlowFormatException) {
                 if (id.isEmpty()) id = Regex("\"id\"\\s*:\\s*\"([^\"]+)\"").find(raw)?.groupValues?.get(1) ?: ""
@@ -88,6 +90,7 @@ class FlowActivity : ComponentActivity() {
                 }
             }
             running = false
+            Glyph.pulse(app, false)
             runOnUiThread { finish() }
         }.start()
     }

@@ -1,5 +1,8 @@
 package com.loki.agent.ui
 
+import com.loki.agent.ui.hud.*
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.Box
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -10,13 +13,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -68,23 +68,23 @@ fun AgendaScreen(modifier: Modifier) {
         modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Text("Agenda", style = MaterialTheme.typography.headlineSmall)
-        Card(Modifier.fillMaxWidth()) { Text(todayTxt, Modifier.padding(12.dp)) }
-        Card(Modifier.fillMaxWidth()) { Text(tomorrowTxt, Modifier.padding(12.dp)) }
+        HudHeader("loki // agenda", "Agenda")
+        HudCard(Modifier.fillMaxWidth()) { Text(todayTxt, Modifier.padding(12.dp)) }
+        HudCard(Modifier.fillMaxWidth()) { Text(tomorrowTxt, Modifier.padding(12.dp)) }
         Text("This is the same text Loki sends for TODAY / TOMORROW.", style = MaterialTheme.typography.bodySmall)
 
-        Text("Add a reminder", style = MaterialTheme.typography.titleMedium)
+        HudLabel("Add a reminder", Modifier.padding(top = 6.dp), color = Hud.Fg, size = 12.sp)
         Row(verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(time, { time = it }, label = { Text("HH:MM") }, singleLine = true, modifier = Modifier.width(110.dp))
             Checkbox(tomorrow, { tomorrow = it })
             Text("Tomorrow")
         }
         OutlinedTextField(text, { text = it }, label = { Text("What") }, modifier = Modifier.fillMaxWidth())
-        Button(onClick = {
+        HudButton(onClick = {
             val t = Settings.parseTime(time)
             if (t == null || text.isBlank()) {
                 Toast.makeText(ctx, "Enter a time like 18:30 and some text", Toast.LENGTH_SHORT).show()
-                return@Button
+                return@HudButton
             }
             var at = LocalDate.now().atTime(t)
             if (tomorrow || !at.isAfter(LocalDateTime.now())) at = at.plusDays(1)
@@ -100,16 +100,16 @@ fun AgendaScreen(modifier: Modifier) {
             }
         }) { Text("Add") }
 
-        Text("Reminders", style = MaterialTheme.typography.titleMedium)
+        HudLabel("Reminders", Modifier.padding(top = 6.dp), color = Hud.Fg, size = 12.sp)
         if (reminders.isEmpty()) Text("None yet. You can also text REMIND 18:30 something from your phone.")
         reminders.forEach { r ->
-            Card(Modifier.fillMaxWidth()) {
+            HudCard(Modifier.fillMaxWidth()) {
                 Row(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         Instant.ofEpochMilli(r.at).atZone(ZoneId.systemDefault()).format(fmt) + "  " + r.text,
                         Modifier.weight(1f)
                     )
-                    TextButton(onClick = {
+                    HudTextButton(onClick = {
                         scope.launch {
                             withContext(Dispatchers.IO) { Agent.reminders(ctx).remove(r.id); Agent.tick(ctx) }
                             version++
@@ -118,7 +118,7 @@ fun AgendaScreen(modifier: Modifier) {
                 }
             }
         }
-        TextButton(onClick = {
+        HudTextButton(onClick = {
             scope.launch { withContext(Dispatchers.IO) { Agent.tick(ctx) }; version++ }
         }) { Text("Refresh / run check now") }
     }

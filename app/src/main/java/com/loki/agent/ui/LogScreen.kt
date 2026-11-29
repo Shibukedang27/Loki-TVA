@@ -1,5 +1,7 @@
 package com.loki.agent.ui
 
+import com.loki.agent.ui.hud.*
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -9,7 +11,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -39,9 +40,9 @@ fun LogScreen(modifier: Modifier) {
 
     Column(modifier.fillMaxSize().padding(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Action log", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
-            TextButton(onClick = { version++ }) { Text("Refresh") }
-            TextButton(onClick = { Agent.log(ctx).clear(); version++ }) { Text("Clear") }
+            Box(Modifier.weight(1f)) { HudHeader("loki // action log", "Action log") }
+            HudTextButton(onClick = { version++ }) { Text("REFRESH") }
+            HudTextButton(onClick = { Agent.log(ctx).clear(); version++ }) { Text("CLEAR") }
         }
         if (lines.isEmpty()) Text("Nothing yet.")
         LazyColumn {

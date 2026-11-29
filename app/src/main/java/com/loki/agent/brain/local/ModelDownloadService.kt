@@ -1,5 +1,7 @@
 package com.loki.agent.brain.local
 
+import com.loki.agent.glyph.Glyph
+import com.loki.agent.glyph.GlyphPlan
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -79,6 +81,7 @@ class ModelDownloadService : Service() {
                 progress = { done, total ->
                     val msg = if (done >= preset.sizeBytes) "Checking the file (SHA-256)..." else "Downloading"
                     state.value = DownloadUi(preset.id, done, total, true, msg)
+                    Glyph.progress(app, GlyphPlan.percent(done, total))
                     val now = System.currentTimeMillis()
                     if (now - lastNotif > 2000) { lastNotif = now; nm.notify(NOTIF, notif(msg, done, total)) }
                 },
@@ -97,6 +100,7 @@ class ModelDownloadService : Service() {
                 DownloadResult.Stopped -> if (wifiLost) "Paused: Wi-Fi dropped. Tap Download to resume." else "Paused. Tap Download to resume."
             }
             Agent.log(app).add("model", "${preset.label}: $msg")
+            if (r is DownloadResult.Done) Glyph.progressDone(app) else Glyph.progressStop(app)
             state.value = DownloadUi(preset.id, partialBytes(app, preset).takeIf { it > 0 } ?: dest.length(), preset.sizeBytes, false, msg)
             ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
             stopSelf()

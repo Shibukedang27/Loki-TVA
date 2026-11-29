@@ -1,3 +1,5 @@
+import java.net.URI
+import java.security.MessageDigest
 import java.util.Properties
 
 plugins {
@@ -12,6 +14,22 @@ val signingFile: File? = (findProperty("lokiSigning") as String? ?: System.geten
     ?.let { file(it) }?.takeIf { it.exists() }
 val signingProps = Properties().apply { signingFile?.inputStream()?.use { load(it) } }
 
+// Nothing's Glyph SDK (for the lights on the back of Nothing phones). The repo it comes from has
+// no licence file, so I don't commit the .aar here. It's downloaded from Nothing's GitHub at a
+// fixed commit and checked by SHA-256, then built into the app like they tell you to.
+val glyphAar = file("libs-ext/glyph-matrix-sdk-2.0.aar")
+val glyphUrl = "https://raw.githubusercontent.com/Nothing-Developer-Programme/Glyph-Developer-Kit/" +
+    "8ee807a9312a640b0d43051450924e3446bc1d78/sdk/glyph-matrix-sdk-2.0.aar"
+val glyphSha = "329393019db5f0f987c6245855d13fa273d06756c68829ca0f6ae686ba336da1"
+fun sha256(f: File): String = MessageDigest.getInstance("SHA-256").digest(f.readBytes()).joinToString("") { "%02x".format(it) }
+if (!glyphAar.exists() || sha256(glyphAar) != glyphSha) {
+    glyphAar.parentFile.mkdirs()
+    val tmp = File(glyphAar.path + ".part")
+    URI(glyphUrl).toURL().openStream().use { i -> tmp.outputStream().use { o -> i.copyTo(o) } }
+    check(sha256(tmp) == glyphSha) { "Glyph SDK download does not match the expected SHA-256" }
+    tmp.renameTo(glyphAar)
+}
+
 android {
     namespace = "com.loki.agent"
     compileSdk = 35
@@ -20,10 +38,13 @@ android {
         applicationId = "com.loki.agent"
         minSdk = 29
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.2"
+        versionCode = 4
+        versionName = "1.3"
         // the offline model only runs on 64-bit ARM phones
         ndk { abiFilters += "arm64-v8a" }
+        // Glyph key. Not needed on Nothing OS 4 (Android 16). "test" works in Glyph debug mode.
+        // A real key from Nothing can be passed with -PlokiGlyphKey=... (never commit it).
+        manifestPlaceholders["nothingKey"] = (findProperty("lokiGlyphKey") as String?) ?: "test"
         externalNativeBuild {
             cmake {
                 arguments += listOf("-DCMAKE_BUILD_TYPE=Release", "-DANDROID_STL=c++_static")
@@ -94,6 +115,7 @@ android {
 }
 
 dependencies {
+    implementation(files(glyphAar))
     val composeBom = platform("androidx.compose:compose-bom:2024.10.01")
     implementation(composeBom)
     implementation("androidx.compose.ui:ui")

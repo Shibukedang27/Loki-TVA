@@ -1,5 +1,6 @@
 package com.loki.agent.images
 
+import com.loki.agent.glyph.Glyph
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -23,7 +24,8 @@ object ImageGen {
         val cfgs = s.imageConfigs().filter { only == null || it.id == only }
         val secrets = cfgs.map { it.apiKey }
         val errors = mutableListOf<String>()
-        for (c in cfgs) {
+        val stopLights = if (cfgs.any { it.usable }) Glyph.imageProgress(ctx) else ({})
+        try { for (c in cfgs) {
             if (!c.usable) { if (only != null) errors += "${c.id.label}: not set up"; continue }
             try {
                 val bytes = ImageApi.generate(c, prompt, w, h)
@@ -35,7 +37,7 @@ object ImageGen {
             } catch (e: Exception) {
                 errors += Redact.secrets("${c.id.label}: ${e.message ?: e.javaClass.simpleName}", secrets)
             }
-        }
+        } } finally { stopLights() }
         if (errors.isEmpty()) errors += "No image provider set up. Add a Gemini or NVIDIA key in Settings."
         return ImageOutcome(null, "", errors)
     }

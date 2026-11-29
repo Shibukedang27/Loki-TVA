@@ -1,24 +1,27 @@
 package com.loki.agent.ui
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -29,96 +32,205 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.loki.agent.agent.Agent
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.FilterChip
-import com.loki.agent.brain.Brain
+import com.loki.agent.brain.ChatAgent
 import com.loki.agent.brain.ChatMsg
-import com.loki.agent.brain.LlmResult
 import com.loki.agent.brain.ProviderId
+import com.loki.agent.brain.ToolLog
+import com.loki.agent.glyph.Glyph
+import com.loki.agent.ui.hud.Hud
+import com.loki.agent.ui.hud.HudBtn
+import com.loki.agent.ui.hud.HudChip
+import com.loki.agent.ui.hud.HudInput
+import com.loki.agent.ui.hud.HudKind
+import com.loki.agent.ui.hud.HudLabel
+import com.loki.agent.ui.hud.HudLogLine
+import com.loki.agent.ui.hud.MiniRing
+import com.loki.agent.ui.hud.HudSpinner
+import com.loki.agent.ui.hud.HudSwitch
+import com.loki.agent.ui.hud.TypeText
+import com.loki.agent.ui.hud.rememberHaptics
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+
+/** One line in the chat. Loki's lines can carry a tool log, extra log lines (undo) and a note. */
+data class ChatItem(
+    val role: String,
+    val text: String,
+    val tool: ToolLog? = null,
+    val note: String? = null,
+    val extra: List<Pair<String, Boolean>> = emptyList(),
+    val undone: Boolean = false,
+    val fresh: Boolean = false,
+)
 
 /** Chat history lives here so it survives switching tabs (cleared when the app is killed). */
 object ChatHistory {
-    val messages = mutableStateListOf<ChatMsg>()
+    val items = mutableStateListOf<ChatItem>()
+    /** Text typed on the home screen, sent as soon as the chat opens. */
+    @Volatile var pending: String? = null
+    fun asMessages(max: Int = 12): List<ChatMsg> = items.takeLast(max).map { ChatMsg(it.role, it.text) }
 }
+
+private val LOADING = listOf(
+    "calibrating sarcasm to 10%",
+    "pretending this is hard",
+    "consulting the toaster",
+    "reading the fine print",
+    "warming up the circuits",
+)
+private val HMS = DateTimeFormatter.ofPattern("HH:mm:ss")
 
 @Composable
 fun ChatScreen(modifier: Modifier) {
     val ctx = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
+    val hx = rememberHaptics()
     var input by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var withSchedule by remember { mutableStateOf(true) }
     var status by remember { mutableStateOf("") }
+    var loading by remember { mutableStateOf(LOADING[0]) }
     val settings = remember { Agent.settings(ctx) }
     var provider by remember { mutableStateOf(settings.chatProvider) }
     val list = rememberLazyListState()
-    val msgs = ChatHistory.messages
+    val items = ChatHistory.items
 
-    LaunchedEffect(msgs.size) { if (msgs.isNotEmpty()) list.animateScrollToItem(msgs.size - 1) }
-
-    Column(modifier.fillMaxSize().imePadding().padding(12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Chat", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
-            Text("Share schedule", style = MaterialTheme.typography.bodySmall)
-            Switch(withSchedule, { withSchedule = it }, Modifier.padding(start = 6.dp))
-            TextButton(onClick = { msgs.clear(); status = "" }) { Text("Clear") }
-        }
-        Row(Modifier.horizontalScroll(rememberScrollState())) {
-            (listOf("" to "Auto") + settings.providerOrder.map { it.name to it.label }).forEach { (k, label) ->
-                FilterChip(provider == k, { provider = k; settings.chatProvider = k }, label = { Text(label) }, modifier = Modifier.padding(end = 6.dp))
+    fun send(text: String) {
+        if (text.isBlank() || busy) return
+        items.replaceAll { it.copy(fresh = false) }
+        items += ChatItem("user", text.trim())
+        busy = true
+        loading = LOADING.random()
+        status = ""
+        Glyph.pulse(ctx, true)
+        scope.launch {
+            val turn = try {
+                withContext(Dispatchers.IO) {
+                    ChatAgent.respond(ctx, ChatHistory.asMessages(), ProviderId.entries.firstOrNull { it.name == provider }, withSchedule)
+                }
+            } finally { Glyph.pulse(ctx, false) }
+            items += ChatItem("assistant", turn.reply, turn.tool, turn.note, fresh = true)
+            if (settings.chatHaptics) when {
+                turn.tool?.ok == true -> hx.confirm()
+                turn.tool != null || turn.failed -> hx.reject()
             }
+            status = turn.via?.let { "via $it" } ?: ""
+            busy = false
         }
-        if (status.isNotEmpty()) Text(status, style = MaterialTheme.typography.bodySmall)
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            items(msgs) { m ->
-                val mine = m.role == "user"
-                Box(Modifier.fillMaxWidth(), contentAlignment = if (mine) Alignment.CenterEnd else Alignment.CenterStart) {
-                    Text(
-                        m.content,
-                        Modifier
-                            .background(
-                                if (mine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-                                RoundedCornerShape(12.dp)
-                            )
-                            .padding(10.dp)
-                    )
+    }
+
+    fun undo(index: Int) {
+        val item = items.getOrNull(index) ?: return
+        val u = item.tool?.undo ?: return
+        if (item.undone) return
+        scope.launch {
+            val r = withContext(Dispatchers.IO) { ChatAgent.undo(ctx, u) }
+            if (settings.chatHaptics) { if (r.ok) hx.confirm() else hx.reject() }
+            items[index] = item.copy(undone = true, extra = item.extra + ((if (r.ok) "✓ UNDO · ${r.status}" else "✕ UNDO · ${r.status}") to r.ok))
+            items += ChatItem("assistant", r.reply)
+        }
+    }
+
+    LaunchedEffect(items.size, busy) { if (items.isNotEmpty()) list.animateScrollToItem(items.size - 1 + if (busy) 1 else 0) }
+    LaunchedEffect(Unit) { ChatHistory.pending?.let { ChatHistory.pending = null; send(it) } }
+
+    Column(modifier.fillMaxSize().imePadding().padding(horizontal = 14.dp)) {
+        Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            MiniRing(36.dp, busy)
+            Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                Text("CHANNEL // LOKI", style = Hud.mono.copy(color = Hud.Fg, fontSize = 15.sp, letterSpacing = 1.6.sp))
+                val local = provider == "LOCAL" || (provider == "" && settings.providerOrder.firstOrNull() == ProviderId.LOCAL)
+                HudLabel(
+                    (if (provider.isEmpty()) "auto chain" else provider.lowercase()) + " · " + (if (local) "local" else "cloud") +
+                        " · " + if (settings.chatTools) "tools armed" else "tools off",
+                    size = 10.sp,
+                )
+            }
+            HudBtn("clear", kind = HudKind.Ghost) { items.clear(); status = "" }
+        }
+        Row(Modifier.padding(vertical = 8.dp).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+            (listOf("" to "AUTO") + settings.providerOrder.map { it.name to it.label.uppercase() }).forEach { (k, label) ->
+                HudChip(provider == k, { provider = k; settings.chatProvider = k }, label = { Text(label) }, modifier = Modifier.padding(end = 6.dp))
+            }
+            HudLabel("schedule", Modifier.padding(start = 6.dp, end = 6.dp))
+            HudSwitch(withSchedule, { withSchedule = it })
+        }
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (items.isEmpty()) item {
+                HudLogLine("> channel open. ask anything, or try \"remind me to call home tomorrow at 7\".", Modifier.padding(top = 12.dp), Hud.Muted)
+            }
+            itemsIndexed(items) { i, m -> ChatRow(m) { undo(i) } }
+            if (busy) item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    HudSpinner(14.dp)
+                    Text("  PROCESSING… ${loading.uppercase()}", style = Hud.mono.copy(color = Hud.RedText, fontSize = 11.sp, letterSpacing = 1.2.sp))
                 }
             }
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(input, { input = it }, Modifier.weight(1f), placeholder = { Text("Ask Loki") }, maxLines = 4)
-            Button(
-                enabled = !busy && input.isNotBlank(),
-                modifier = Modifier.padding(start = 8.dp),
-                onClick = {
-                    msgs += ChatMsg("user", input.trim())
-                    input = ""
-                    busy = true
-                    status = if (provider == "LOCAL" || (provider == "" && settings.providerOrder.first() == ProviderId.LOCAL)) "Thinking… (offline model, first answer takes longer)" else "Thinking…"
-                    scope.launch {
-                        val result = withContext(Dispatchers.IO) {
-                            val history = msgs.takeLast(12)
-                            Brain.chat(
-                                ctx,
-                                listOf(Agent.systemPrompt(ctx, withSchedule)) + history,
-                                only = ProviderId.entries.firstOrNull { it.name == provider },
-                            )
-                        }
-                        when (result) {
-                            is LlmResult.Ok -> { msgs += ChatMsg("assistant", result.text); status = "Answered by ${result.endpoint}" }
-                            is LlmResult.Fail -> status = "No model answered: " + result.errors.joinToString(" | ")
-                        }
-                        busy = false
-                    }
-                }
-            ) { Text("Send") }
+        if (status.isNotEmpty()) HudLabel(status, Modifier.padding(top = 4.dp), size = 10.sp)
+        Row(Modifier.padding(vertical = 8.dp).height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
+            HudInput(input, { input = it }, Modifier.weight(1f), hint = "_", enabled = true)
+            HudBtn("send", Modifier.padding(start = 8.dp).fillMaxHeight(), kind = HudKind.Red, enabled = !busy && input.isNotBlank()) {
+                val t = input; input = ""; send(t)
+            }
         }
+    }
+}
+
+@Composable
+private fun ChatRow(m: ChatItem, onUndo: () -> Unit) {
+    if (m.role == "user") {
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+            Text(m.text, Modifier.widthIn(max = 300.dp).background(Hud.Fg).padding(horizontal = 12.dp, vertical = 10.dp),
+                style = Hud.body.copy(color = Hud.Black, fontSize = 15.sp))
+        }
+        return
+    }
+    Column(Modifier.fillMaxWidth().padding(end = 28.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        m.tool?.let { t -> ToolBox(t, m, onUndo) }
+        Row(Modifier.height(IntrinsicSize.Min).background(Hud.Panel)) {
+            Box(Modifier.width(2.dp).fillMaxHeight().background(Hud.Red))
+            Column(Modifier.padding(12.dp)) {
+                TypeText(m.text, animate = m.fresh, style = Hud.body.copy(fontSize = 15.sp, lineHeight = 21.sp))
+                m.note?.let {
+                    Box(Modifier.padding(top = 8.dp).fillMaxWidth().height(1.dp).background(Hud.Line))
+                    Text(it, Modifier.padding(top = 6.dp), style = Hud.body.copy(color = Hud.Muted, fontSize = 12.5.sp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ToolBox(t: ToolLog, m: ChatItem, onUndo: () -> Unit) {
+    val dash = remember { PathEffect.dashPathEffect(floatArrayOf(10f, 8f)) }
+    val time = remember(t.at) { Instant.ofEpochMilli(t.at).atZone(ZoneId.systemDefault()).format(HMS) }
+    Column(
+        Modifier.fillMaxWidth().drawBehind { drawRect(Hud.Muted, style = Stroke(1.5f, pathEffect = dash)) }.padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        HudLogLine(t.call, color = Hud.Fg)
+        HudLogLine((if (t.ok) "✓ " else "✕ ") + t.status + " · " + time, color = if (t.ok) Hud.Fg else Hud.RedText)
+        t.detail?.let { HudLogLine(it, color = Hud.Muted) }
+        m.extra.forEach { (line, ok) -> HudLogLine(line, color = if (ok) Hud.Fg else Hud.RedText) }
+        t.image?.let { p ->
+            rememberThumb(p, 600)?.let { img ->
+                Image(img, null, Modifier.padding(top = 4.dp).fillMaxWidth().height(200.dp), contentScale = ContentScale.Crop)
+            }
+        }
+        if (t.ok && t.undo != null && !m.undone) Row(Modifier.padding(top = 4.dp)) { HudBtn("undo") { onUndo() } }
     }
 }

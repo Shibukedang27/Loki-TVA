@@ -1,5 +1,6 @@
 package com.loki.agent.agent
 
+import com.loki.agent.glyph.Glyph
 import android.content.Context
 import com.loki.agent.bridge.BridgeClient
 import com.loki.agent.bridge.BridgeException
@@ -24,6 +25,9 @@ import com.loki.agent.core.SensitiveFilter
 import com.loki.agent.data.ActionLog
 import com.loki.agent.data.CalendarReader
 import com.loki.agent.data.ReminderStore
+import com.loki.agent.brain.Persona
+import com.loki.agent.brain.tools.FinanceNote
+import com.loki.agent.brain.tools.Guard
 import com.loki.agent.data.Settings
 import com.loki.agent.data.StateStore
 import com.loki.agent.web.BrowserActivity
@@ -98,8 +102,12 @@ object Agent {
         nextAlertText = upcoming?.let {
             Instant.ofEpochMilli(it.start).atZone(zone).format(DateTimeFormatter.ofPattern("EEE HH:mm", Locale.ENGLISH)) + " " + it.title
         } ?: ""
+        // Glyph countdown in the last minutes before the next alert (Nothing phones, if switched on)
+        Glyph.countdown(ctx, upcoming?.notifyAt, now)
+        val countdownWake = upcoming?.notifyAt?.let { it - s.glyphCountdownMinutes.coerceIn(1, 30) * 60_000L }
+            ?.takeIf { s.glyphEnabled && s.glyphCountdown && it > now }
         // wake at least every 15 min so calendar edits get picked up
-        val next = minOf(result.nextWake ?: Long.MAX_VALUE, now + 15 * 60_000L)
+        val next = minOf(result.nextWake ?: Long.MAX_VALUE, now + 15 * 60_000L, countdownWake ?: Long.MAX_VALUE)
         AlarmScheduler.scheduleAt(ctx, next)
         scope.launch { background(ctx) }
     }
@@ -157,13 +165,13 @@ object Agent {
                 val store = StateStore(ctx)
                 val (st, n) = SchedulerEngine.ack(store.load())
                 store.save(st)
-                if (n > 0) "Noted, stopped." else null
+                if (n > 0) Persona.line("ack", settings(ctx).smsSarcastic) else null
             }
             Command.Skip -> lock.withLock {
                 val store = StateStore(ctx)
                 val (st, item) = SchedulerEngine.skipNext(System.currentTimeMillis(), agenda(ctx), store.load())
                 store.save(st)
-                if (item == null) "Nothing coming up to skip."
+                if (item == null) Persona.line("nothing_to_skip", settings(ctx).smsSarcastic)
                 else "Skipped: " + Instant.ofEpochMilli(item.start).atZone(zone)
                     .format(DateTimeFormatter.ofPattern("EEE HH:mm", Locale.ENGLISH)) + " " + item.title
             }
@@ -185,17 +193,17 @@ object Agent {
             Command.PausePosts -> {
                 settings(ctx).pinsPaused = true
                 if (bridge(ctx) != null) macCommand(ctx, "skip")
-                "Pin posting paused. Send RESUME to start again."
+                Persona.line("paused", settings(ctx).smsSarcastic)
             }
             Command.ResumePosts -> {
                 settings(ctx).pinsPaused = false
                 if (bridge(ctx) != null) macCommand(ctx, "resume")
-                "Pin posting back on."
+                Persona.line("resumed", settings(ctx).smsSarcastic)
             }
             is Command.Image -> imageReply(ctx, cmd.prompt)
             is Command.Bad -> cmd.reason
             is Command.Other -> if (settings(ctx).brainForOwnerSms) brainReply(ctx, cmd.text)
-            else "Unknown command. " + CommandParser.HELP_TEXT
+            else Persona.line("unknown", settings(ctx).smsSarcastic) + CommandParser.HELP_TEXT
         }
         if (reply != null) toOwner(ctx, AgendaText.clip(reply), "reply")
     }
@@ -205,7 +213,7 @@ object Agent {
         val r = ImageGen.generate(ctx, prompt, 1024, 1024)
         return if (r.file != null) {
             log(ctx).add("image", "Made image by SMS via ${r.provider}: ${r.file.name}")
-            "Image done (${r.provider}), saved to Pictures/Loki as ${r.file.name}. Open Loki > More > Images to share it."
+            "Image done (${r.provider}), saved to Pictures/Loki as ${r.file.name}. Open Loki > CONFIG > Images to share it."
         } else {
             log(ctx).add("image", "Image by SMS failed: ${r.errors.joinToString("; ")}")
             "Couldn't make the image: ${r.errors.firstOrNull() ?: "no provider"}".take(300)
@@ -282,9 +290,14 @@ object Agent {
     }
 
     private fun brainReply(ctx: Context, text: String): String {
+        if (Guard.outOfScope(text)) return Guard.NO_ORDERS
         val msgs = listOf(systemPrompt(ctx, includeSchedule = true), ChatMsg("user", text))
         return when (val r = Brain.chat(ctx, msgs)) {
-            is LlmResult.Ok -> { log(ctx).add("brain", "Answered via ${r.endpoint}"); r.text }
+            is LlmResult.Ok -> {
+                log(ctx).add("brain", "Answered via ${r.endpoint}")
+                val clean = Guard.clean(r.text.trim(), toolRan = false, userText = text)
+                if (FinanceNote.applies(text, clean)) "$clean\n(${FinanceNote.NOTE})" else clean
+            }
             is LlmResult.Fail -> {
                 log(ctx).add("brain", "All models failed: ${r.errors.joinToString("; ")}")
                 "Loki: no model answered (offline model not ready and no network). Commands still work, send HELP."
@@ -292,17 +305,21 @@ object Agent {
         }
     }
 
-    /** The system prompt. Only the schedule goes in, never vault data. */
-    fun systemPrompt(ctx: Context, includeSchedule: Boolean): ChatMsg {
-        val name = settings(ctx).ownerName
+    private fun scheduleText(ctx: Context): String {
         val today = LocalDate.now(zone)
-        val sched = if (includeSchedule) "\n" + dayText(ctx, today, "Today") + "\n" + dayText(ctx, today.plusDays(1), "Tomorrow") else ""
-        return ChatMsg(
-            "system",
-            "You are Loki, $name's personal assistant running on his phone. Replies may be sent as SMS to a " +
-                "basic phone, so keep them short and plain text. Current time: ${LocalDateTime.now(zone).withNano(0)}." + sched
-        )
+        return "\n" + dayText(ctx, today, "Today") + "\n" + dayText(ctx, today.plusDays(1), "Tomorrow")
     }
+
+    /** System prompt for SMS replies. Only the schedule goes in, never vault data. */
+    fun systemPrompt(ctx: Context, includeSchedule: Boolean): ChatMsg {
+        val s = settings(ctx)
+        return ChatMsg("system", Persona.sms(s.ownerName, LocalDateTime.now(zone).withNano(0).toString(),
+            if (includeSchedule) scheduleText(ctx) else "", s.smsSarcastic))
+    }
+
+    /** System prompt for the chat screen: full personality plus the tool list. */
+    fun chatPrompt(ctx: Context, includeSchedule: Boolean): String =
+        Persona.chat(settings(ctx).ownerName, LocalDateTime.now(zone).withNano(0).toString(), if (includeSchedule) scheduleText(ctx) else "")
 
     suspend fun onOwnerCall(ctx: Context, source: String) {
         val now = System.currentTimeMillis()

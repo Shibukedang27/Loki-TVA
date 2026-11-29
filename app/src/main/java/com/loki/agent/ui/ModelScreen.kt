@@ -1,5 +1,7 @@
 package com.loki.agent.ui
 
+import com.loki.agent.ui.hud.*
+import androidx.compose.foundation.layout.Box
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -11,11 +13,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -71,7 +70,7 @@ fun ModelScreen(modifier: Modifier) {
     }
 
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Offline model", style = MaterialTheme.typography.headlineSmall)
+        HudHeader("loki // offline model", "Offline model")
         Text("Runs fully on the phone with llama.cpp, no internet needed once downloaded. " +
             "Downloads use Wi-Fi only unless you change it in Settings. A stopped download resumes where it left off.",
             style = MaterialTheme.typography.bodySmall)
@@ -82,7 +81,7 @@ fun ModelScreen(modifier: Modifier) {
             val done = remember(refresh, dl.running) { ModelDownloadService.finishedFile(app, p) }
             val part = remember(refresh, dl.running, dl.done) { ModelDownloadService.partialBytes(app, p) }
             val active = dl.running && dl.presetId == p.id
-            Card(Modifier.fillMaxWidth()) {
+            HudCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(p.label + if (p == ModelPresets.DEFAULT) "  (default)" else "", style = MaterialTheme.typography.titleSmall)
                     Text("${p.sizeText} · ${p.note}", style = MaterialTheme.typography.bodySmall)
@@ -92,15 +91,15 @@ fun ModelScreen(modifier: Modifier) {
                     } else if (dl.presetId == p.id && dl.message.isNotEmpty()) Text(dl.message, style = MaterialTheme.typography.bodySmall)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         when {
-                            active -> OutlinedButton(onClick = { ModelDownloadService.stop() }) { Text("Pause") }
+                            active -> HudOutlineButton(onClick = { ModelDownloadService.stop() }) { Text("PAUSE") }
                             done != null -> {
-                                if (done.path != current) Button(onClick = { s.localModelPath = done.path; LocalLlm.unload(); refresh++ }) { Text("Use this") }
-                                OutlinedButton(onClick = {
+                                if (done.path != current) HudButton(onClick = { s.localModelPath = done.path; LocalLlm.unload(); refresh++ }) { Text("USE THIS") }
+                                HudOutlineButton(onClick = {
                                     if (done.path == current) { s.localModelPath = ""; LocalLlm.unload() }
                                     done.delete(); refresh++
                                 }) { Text("Delete") }
                             }
-                            else -> Button(enabled = !dl.running, onClick = {
+                            else -> HudButton(enabled = !dl.running, onClick = {
                                 msg = ModelDownloadService.start(app, p, s.downloadWifiOnly) ?: ""
                             }) { Text(if (part > 0) "Resume (${part / 1_000_000} MB done)" else "Download ${p.sizeText}") }
                         }
@@ -109,13 +108,13 @@ fun ModelScreen(modifier: Modifier) {
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(enabled = !importing, onClick = { importer.launch(arrayOf("*/*")) }) { Text("Import a .gguf file") }
-            OutlinedButton(onClick = {
+            HudOutlineButton(enabled = !importing, onClick = { importer.launch(arrayOf("*/*")) }) { Text("IMPORT A .GGUF FILE") }
+            HudOutlineButton(onClick = {
                 msg = "Loading the model and asking it… first time takes 10–30 s"
                 scope.launch { msg = withContext(Dispatchers.IO) { Brain.test(app, ProviderId.LOCAL) } }
             }) { Text("Test offline model") }
         }
-        OutlinedButton(onClick = { LocalLlm.unload(); msg = "Model unloaded from memory" }) { Text("Free memory now") }
+        HudOutlineButton(onClick = { LocalLlm.unload(); msg = "Model unloaded from memory" }) { Text("FREE MEMORY NOW") }
         if (msg.isNotEmpty()) Text(msg, style = MaterialTheme.typography.bodyMedium)
         Text("Context ${LocalLlm.clampCtx(s.localContext)} tokens, ${LocalLlm.clampThreads(s.localThreads)} threads, " +
             "unloads after ${s.localIdleMinutes} idle min. Change in Settings.", style = MaterialTheme.typography.bodySmall)

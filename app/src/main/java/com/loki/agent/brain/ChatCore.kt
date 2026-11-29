@@ -1,0 +1,67 @@
+package com.loki.agent.brain
+
+import com.loki.agent.brain.tools.FinanceNote
+import com.loki.agent.brain.tools.Guard
+import com.loki.agent.brain.tools.Intents
+import com.loki.agent.brain.tools.ToolCall
+import com.loki.agent.brain.tools.ToolEnv
+import com.loki.agent.brain.tools.ToolParser
+import com.loki.agent.brain.tools.ToolRunner
+import com.loki.agent.brain.tools.Undo
+
+/** A tool that ran (or was refused) during a chat turn. Shown as "> call" + "✓ OK ..." lines. */
+data class ToolLog(
+    val call: String,
+    val ok: Boolean,
+    val status: String,
+    val detail: String?,
+    val undo: Undo?,
+    val at: Long,
+    val image: String? = null,
+)
+
+data class ChatTurn(val reply: String, val tool: ToolLog?, val note: String?, val via: String?, val failed: Boolean = false)
+
+/**
+ * One chat turn, without any Android parts so it can be tested:
+ * 1. obvious requests ("remind me to X at 10") go straight to a tool,
+ * 2. otherwise the model answers; if it answers with a tool call, the tool runs,
+ * 3. "done" only comes from a tool that really worked; plain answers that claim actions are replaced,
+ * 4. money questions get the not-financial-advice note.
+ */
+object ChatCore {
+    fun respond(
+        userText: String,
+        history: List<ChatMsg>,
+        system: String,
+        env: ToolEnv,
+        llm: (List<ChatMsg>) -> LlmResult,
+        clock: () -> Long = System::currentTimeMillis,
+    ): ChatTurn {
+        val note = if (FinanceNote.applies(userText)) FinanceNote.NOTE else null
+        Intents.guess(userText, env.now)?.let { return runTool(it, env, null, note, clock) }
+        // food, rides, payments, shopping: no tool exists, so don't even let the model try to act it out
+        if (Guard.outOfScope(userText)) return ChatTurn(
+            Guard.NO_ORDERS,
+            ToolLog("> no_tool(\"" + userText.trim().take(50) + "\")", false, "NOT AVAILABLE · no tool for that", null, null, clock()),
+            null, "guard",
+        )
+
+        val r = llm(listOf(ChatMsg("system", system)) + history)
+        if (r is LlmResult.Fail) return ChatTurn(
+            "No model answered, boss. The offline model isn't ready and the cloud ones didn't respond. Commands like reminders still work.",
+            null, null, null, failed = true,
+        )
+        val ok = r as LlmResult.Ok
+        val call = ToolParser.parse(ok.text)
+        if (call != null) return runTool(call, env, ok.endpoint, note, clock)
+        val text = Guard.clean(ok.text.trim(), toolRan = false, userText = userText)
+        return ChatTurn(text, null, note, ok.endpoint)
+    }
+
+    fun runTool(call: ToolCall, env: ToolEnv, via: String?, note: String?, clock: () -> Long = System::currentTimeMillis): ChatTurn {
+        val res = ToolRunner.run(call, env)
+        val log = ToolLog(call.pretty(), res.ok, res.status, res.detail, res.undo, clock(), res.image)
+        return ChatTurn(res.reply, log, note, via ?: "tool")
+    }
+}

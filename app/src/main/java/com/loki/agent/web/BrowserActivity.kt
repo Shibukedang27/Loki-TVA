@@ -32,15 +32,18 @@ class BrowserActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(HudViews.BLACK) }
+        root.addView(HudViews.status(android.widget.TextView(this)).apply {
+            text = "LOKI // BROWSER"; setTextColor(HudViews.MUTED); setPadding(24, 16, 24, 4)
+        })
 
         val bar = LinearLayout(this)
         for ((name, link) in Web.SITES) {
-            bar.addView(Button(this).apply { text = name; isAllCaps = false; setOnClickListener { web.loadUrl(link) } })
+            bar.addView(HudViews.button(Button(this)).apply { text = name; setOnClickListener { web.loadUrl(link) } })
         }
-        bar.addView(Button(this).apply { text = "Dump page"; isAllCaps = false; setOnClickListener { dumpPage() } })
-        bar.addView(Button(this).apply {
-            text = "Log out all"; isAllCaps = false
+        bar.addView(HudViews.button(Button(this)).apply { text = "Dump page"; setOnClickListener { dumpPage() } })
+        bar.addView(HudViews.button(Button(this)).apply {
+            text = "Log out all"
             setOnClickListener {
                 Web.clearLogins()
                 Agent.log(applicationContext).add("browser", "Cleared all browser logins")
@@ -49,8 +52,8 @@ class BrowserActivity : ComponentActivity() {
         })
         root.addView(HorizontalScrollView(this).apply { addView(bar) })
 
-        val url = EditText(this).apply {
-            hint = "Type a URL and press Go"
+        val url = HudViews.input(EditText(this)).apply {
+            hint = "> type a url and press go"
             setSingleLine()
             imeOptions = EditorInfo.IME_ACTION_GO
             setOnEditorActionListener { _, _, _ ->

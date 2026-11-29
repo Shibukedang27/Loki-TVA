@@ -178,6 +178,19 @@ class Settings(context: Context) {
 
     var vaultAutoLockSeconds by int("vault_autolock", 120)
 
+    // ---- personality and chat tools ----
+    var smsSarcastic by bool("sms_sarcastic", false)   // fixed SMS lines and SMS model replies get drier
+    var chatTools by bool("chat_tools", true)          // chat may set reminders, plan pins and so on
+    var chatHaptics by bool("haptics", true)
+
+    // ---- Glyph lights (Nothing phones only, does nothing elsewhere) ----
+    var glyphEnabled by bool("glyph_enabled", false)
+    var glyphProgress by bool("glyph_progress", true)    // model download / image progress
+    var glyphJobFlash by bool("glyph_job_flash", true)   // flash for interview/offer alerts
+    var glyphCountdown by bool("glyph_countdown", true)  // last minutes before a reminder
+    var glyphPulse by bool("glyph_pulse", true)          // while posting a pin or thinking
+    var glyphCountdownMinutes by int("glyph_countdown_min", 5)
+
     // ---- Advanced: Mac bridge (off unless switched on, the app works without it) ----
     var bridgeEnabled by bool("bridge_enabled", false)
     var bridgeUrl: String
