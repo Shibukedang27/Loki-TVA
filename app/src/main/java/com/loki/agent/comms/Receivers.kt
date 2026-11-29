@@ -19,12 +19,13 @@ class SmsReceiver : BroadcastReceiver() {
         val bySender = msgs.groupBy { it.originatingAddress ?: "" }
             .mapValues { (_, parts) -> parts.joinToString("") { it.messageBody ?: "" } }
         val app = context.applicationContext
-        val pending = goAsync()
+        // Not using goAsync here: a model reply can take longer than the broadcast time limit.
+        // The foreground service keeps the process alive while this runs.
         Agent.scope.launch {
-            try {
-                bySender.forEach { (from, body) -> if (from.isNotBlank()) Agent.onSms(app, from, body) }
-            } finally {
-                pending.finish()
+            bySender.forEach { (from, body) ->
+                if (from.isNotBlank()) try { Agent.onSms(app, from, body) } catch (e: Exception) {
+                    Agent.log(app).add("error", "SMS handling failed: ${e.javaClass.simpleName}")
+                }
             }
         }
     }

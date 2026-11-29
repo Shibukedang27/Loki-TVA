@@ -13,20 +13,28 @@ import android.telecom.TelecomManager
 import android.telephony.SmsManager
 
 object Sms {
+    /** Reason for the last failed send, shown in the action log. */
+    @Volatile var lastError: String = ""
     fun canSend(ctx: Context) =
         ctx.checkSelfPermission(Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED
 
     /** Sends a text (split into parts if long). Returns false if it couldn't be handed to the radio. */
     fun send(ctx: Context, to: String, text: String): Boolean {
-        if (!canSend(ctx) || to.isBlank()) return false
+        if (!canSend(ctx)) { lastError = "no SMS permission"; return false }
+        if (to.isBlank()) { lastError = "no number"; return false }
         return try {
             val sm: SmsManager = if (Build.VERSION.SDK_INT >= 31) ctx.getSystemService(SmsManager::class.java)
             else @Suppress("DEPRECATION") SmsManager.getDefault()
-            val parts = sm.divideMessage(text)
-            if (parts.size == 1) sm.sendTextMessage(to, null, text, null, null)
-            else sm.sendMultipartTextMessage(to, null, parts, null, null)
+            // 70 chars always fits in one SMS, even with emoji/Telugu (UCS-2)
+            if (text.length <= 70) sm.sendTextMessage(to, null, text, null, null)
+            else {
+                val parts = sm.divideMessage(text)
+                if (parts.size == 1) sm.sendTextMessage(to, null, text, null, null)
+                else sm.sendMultipartTextMessage(to, null, parts, null, null)
+            }
             true
         } catch (e: Exception) {
+            lastError = "${e.javaClass.simpleName}: ${e.message ?: ""}".trim()
             false
         }
     }

@@ -4,6 +4,7 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import androidx.annotation.VisibleForTesting
 import com.loki.agent.vault.VaultCrypto
 import java.security.KeyStore
 import javax.crypto.KeyGenerator
@@ -32,6 +33,7 @@ class SecureStore(context: Context) {
     }
 
     fun get(name: String): String {
+        memoryOverride?.let { return it[name] ?: "" }
         val stored = prefs.getString(name, null) ?: return ""
         return try {
             String(VaultCrypto.open(key(), Base64.decode(stored, Base64.NO_WRAP)), Charsets.UTF_8)
@@ -41,6 +43,7 @@ class SecureStore(context: Context) {
     }
 
     fun put(name: String, value: String) {
+        memoryOverride?.let { if (value.isEmpty()) it.remove(name) else it[name] = value; return }
         if (value.isEmpty()) {
             prefs.edit().remove(name).apply(); return
         }
@@ -50,5 +53,9 @@ class SecureStore(context: Context) {
 
     companion object {
         private const val ALIAS = "loki_secure_prefs"
+
+        /** Only for JVM tests, where there is no Android Keystore. Always null in the app. */
+        @VisibleForTesting
+        internal var memoryOverride: MutableMap<String, String>? = null
     }
 }

@@ -99,7 +99,7 @@ object Agent {
             log(ctx).add(tag, "Owner number not set, not sent: $text"); return false
         }
         val ok = Sms.send(ctx, owner, text)
-        log(ctx).add(tag, (if (ok) "SMS to owner: " else "SMS FAILED (permission?): ") + text)
+        log(ctx).add(tag, (if (ok) "SMS to owner: " else "SMS FAILED (${Sms.lastError}): ") + text)
         return ok
     }
 
@@ -195,9 +195,9 @@ object Agent {
             if (now - (lastCallerSms[key] ?: 0L) < 6 * 3600_000L) return
             lastCallerSms[key] = now
         }
-        val text = "This is ${s.ownerName}'s assistant, please text your message and I'll pass it on."
+        val text = "This is ${s.ownerName}'s assistant, please text your message"
         val ok = Sms.send(ctx, number, text)
-        log(ctx).add("sms-out", (if (ok) "Auto-reply sent to " else "Auto-reply FAILED to ") + number)
+        log(ctx).add("sms-out", if (ok) "Auto-reply sent to $number" else "Auto-reply FAILED to $number (${Sms.lastError})")
         if (s.forwardOtherSms) toOwner(ctx, "Loki: missed call from $number", "forward")
     }
 

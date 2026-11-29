@@ -113,7 +113,8 @@ Don't put the Mac URL on the open internet.
 Needs JDK 17 and the Android SDK (platform 35).
 
 ```bash
-./gradlew testDebugUnitTest   # unit tests: SMS commands, scheduler, vault crypto, model client
+./gradlew testDebugUnitTest   # 45 tests: SMS commands, scheduler, vault crypto, model client,
+                              # plus SMS/call handling end to end on Robolectric
 ./gradlew assembleDebug       # app/build/outputs/apk/debug/app-debug.apk
 ```
 
