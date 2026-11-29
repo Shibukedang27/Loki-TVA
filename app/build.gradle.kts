@@ -38,8 +38,8 @@ android {
         applicationId = "com.loki.agent"
         minSdk = 29
         targetSdk = 35
-        versionCode = 5
-        versionName = "1.4"
+        versionCode = 6
+        versionName = "1.5"
         // the offline model only runs on 64-bit ARM phones
         ndk { abiFilters += "arm64-v8a" }
         // Glyph key. Not needed on Nothing OS 4 (Android 16). "test" works in Glyph debug mode.
@@ -132,6 +132,9 @@ dependencies {
     implementation("androidx.media3:media3-transformer:$media3")
     implementation("androidx.media3:media3-effect:$media3")
     implementation("androidx.media3:media3-common:$media3")
+    // offline speech to text for the wake word, voice commands and auto-captions (Apache 2.0)
+    implementation("com.alphacephei:vosk-android:0.3.75") { exclude(group = "net.java.dev.jna") }
+    implementation("net.java.dev.jna:jna:5.18.1@aar")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")

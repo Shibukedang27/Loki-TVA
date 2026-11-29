@@ -32,6 +32,8 @@ val CONFIG_PAGES = listOf(
     "Apps" to "Shopping, food, rides and Maps: what Loki may open, the app helper",
     "Bots" to "Your bots: tools, schedules, caps, audit log",
     "Game" to "Game sessions: record, play and cut a short",
+    "Editor" to "Video editor: timeline, speed ramps, captions, music, export",
+    "Voice" to "Hands-free: \"Hey Loki\", spoken replies, phone control",
     "Agenda" to "Calendar and reminders for the next few days",
     "Vault" to "Passwords, locked with your fingerprint",
     "Images" to "Make pictures with Gemini / NVIDIA, gallery and share",
@@ -60,6 +62,8 @@ fun ConfigScreen(modifier: Modifier, activity: FragmentActivity, page: String, b
                 "Apps" -> AppsScreen(m)
                 "Bots" -> BotsScreen(m, botArg)
                 "Game" -> GameScreen(m)
+                "Editor" -> EditorScreen(m)
+                "Voice" -> VoiceScreen(m)
                 "Agenda" -> AgendaScreen(m)
                 "Vault" -> VaultScreen(m, activity)
                 "Images" -> ImagesScreen(m)
@@ -101,7 +105,10 @@ fun LicencesScreen(modifier: Modifier) {
             Text(
                 "Fonts: Doto, Space Grotesk and Share Tech Mono, all under the SIL Open Font License 1.1 (full text below).\n\n" +
                     "Offline model runner: llama.cpp, MIT License.\n\n" +
-                    "Glyph lights: Nothing's Glyph Developer Kit (glyph-matrix-sdk), downloaded from Nothing's public GitHub at build time and used only to talk to the Glyph service on Nothing phones.",
+                    "Glyph lights: Nothing's Glyph Developer Kit (glyph-matrix-sdk), downloaded from Nothing's public GitHub at build time and used only to talk to the Glyph service on Nothing phones.\n\n" +
+                    "Video editing: AndroidX Media3 (Transformer, Effect), Apache License 2.0.\n\n" +
+                    "Offline speech: Vosk (vosk-android, Alpha Cephei), Apache License 2.0, using JNA (Java Native Access), Apache License 2.0 (dual-licensed with LGPL 2.1; used under Apache 2.0). " +
+                    "Speech model vosk-model-small-en-in-0.4 (downloaded in CONFIG → Voice, not bundled), Apache License 2.0.",
                 style = Hud.body.copy(color = Hud.Fg, fontSize = 14.sp),
             )
         }

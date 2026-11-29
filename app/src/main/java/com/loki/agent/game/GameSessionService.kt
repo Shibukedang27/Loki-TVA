@@ -109,8 +109,24 @@ class GameSessionService : Service() {
             status = "Editing…"; update("Editing the short…")
             val stamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmm"))
             val plan = AutoEdit.plan(res.activity, res.events, EditConfig(title = "${game.label} · ${LocalDateTime.now().format(DateTimeFormatter.ofPattern("d MMM"))}"))
-            val saved = GameEditor.export(this, raw, plan, "loki-${game.name.lowercase()}-$stamp.mp4")
-            status = if (saved.startsWith("!")) "Edit failed: ${saved.drop(1)}" else "Saved $saved (${plan.outMs / 1000}s)"
+            // 1.5: the session becomes an editor project (raw kept for re-editing), exported by the editor;
+            // if that export fails, the 1.4 exporter is the fallback
+            val env = com.loki.agent.editor.AndroidEditorEnv(this)
+            var src = raw
+            var saved = "!nothing worth keeping (all idle)"
+            try {
+                var proj = env.store.create("${game.label} ${LocalDateTime.now().format(DateTimeFormatter.ofPattern("d MMM HH:mm"))}")
+                File(env.store.folder(proj.id), com.loki.agent.editor.AndroidEditorEnv.GAME_FLAG).writeText(game.name)
+                val kept = File(env.store.media(proj.id), "raw.mp4")
+                if (raw.renameTo(kept) || runCatching { raw.copyTo(kept, true) }.isSuccess) src = kept
+                val len = env.probe(src.absolutePath) ?: (res.activity.size * 1000L)
+                proj = env.store.save(com.loki.agent.editor.AutoProject.fromPlan(proj, src.absolutePath, len, plan))
+                env.pruneGameRaws()
+                if (plan.ok) saved = env.export(proj)
+                if (plan.ok && saved.startsWith("!")) log.add("game", "Editor export failed (${saved.drop(1)}), using the simple exporter")
+            } catch (e: Exception) { log.add("game", "Editor project failed: ${e.javaClass.simpleName}") }
+            if (plan.ok && saved.startsWith("!")) saved = GameEditor.export(this, src, plan, "loki-${game.name.lowercase()}-$stamp.mp4")
+            status = if (saved.startsWith("!")) "Edit failed: ${saved.drop(1)}" else "Saved $saved (${plan.outMs / 1000}s) · re-edit in CONFIG → Editor"
             log.add("game", status)
             done(status)
         } catch (e: Exception) {

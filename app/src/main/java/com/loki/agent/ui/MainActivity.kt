@@ -47,6 +47,9 @@ class MainActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         AgentService.start(applicationContext)
+        // the mic service can only start while the app is in front (Android 14), so bring it back here after a reboot
+        val st = com.loki.agent.data.Settings(this)
+        if (st.voiceOn && !com.loki.agent.voice.VoiceService.running) com.loki.agent.voice.VoiceService.start(applicationContext)
         val start = startTab(intent?.getStringExtra("tab"))
         val bot = intent?.getStringExtra("bot")
         setContent { HudTheme { LokiRoot(this, start.first, start.second, bot) } }

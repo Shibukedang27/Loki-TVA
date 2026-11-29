@@ -202,6 +202,18 @@ class Settings(context: Context) {
     var botsEnabled by bool("bots_enabled", true)          // scheduled bots run on the alarm tick
     var botNotify by bool("bot_notify", true)              // notification when a scheduled bot finishes
 
+    // ---- hands-free voice (1.5) ----
+    var voiceOn by bool("voice_on", false)
+    var voiceOnlyCharging by bool("voice_only_charging", false)
+    var voiceMinBattery by int("voice_min_battery", 20)
+    var voiceSpeak by bool("voice_speak", true)          // spoken replies
+    var voiceVision by bool("voice_vision", true)        // screenshot fallback when the screen can't be read
+    var voiceControl by bool("voice_control", true)      // taps / scrolls / typing; off = talk only
+
+    // ---- editor (1.5) ----
+    var editorHeight by int("editor_height", 1080)
+    var editorFps by int("editor_fps", 30)
+
     // ---- game sessions ----
     var gameEnabled by bool("game_enabled", false)
     var gameCocRiskOk by bool("game_coc_risk_ok", false)   // he read the Supercell ToS warning

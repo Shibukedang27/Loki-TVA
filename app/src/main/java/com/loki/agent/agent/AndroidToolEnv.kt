@@ -23,6 +23,8 @@ class AndroidToolEnv(private val ctx: Context) : ToolEnv {
     private val zone = ZoneId.systemDefault()
     override val now: LocalDateTime get() = LocalDateTime.now(zone)
     override val apps: com.loki.agent.apps.AppEnv by lazy { com.loki.agent.apps.AndroidAppEnv(ctx) }
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    override val editor: com.loki.agent.editor.EditorEnv by lazy { com.loki.agent.editor.AndroidEditorEnv(ctx) }
 
     override fun addReminder(at: LocalDateTime, text: String): Long {
         val r = Agent.reminders(ctx).add(at.atZone(zone).toInstant().toEpochMilli(), text)

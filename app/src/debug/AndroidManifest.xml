@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Debug builds only: adb hooks for testing the editor and speech on an emulator. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <receiver android:name="com.loki.agent.DebugHooks" android:exported="true" />
+    </application>
+</manifest>

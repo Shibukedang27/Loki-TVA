@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="access_description">Lets Loki read prices and fares in Amazon, Swiggy, Zomato, Blinkit, Zepto, Google Maps, Rapido, Ola and Uber, type searches and tap ADD or pick a ride. It can never tap Pay, Place order, Book or Confirm: that last tap is always yours. Also lets an opt-in game session tap in Clash of Clans or Minecraft. Only works in those apps.</string>
+    <string name="handsfree_description">Lets you control the phone by voice: after "Hey Loki" it can open apps, read the screen, scroll, tap what you name and type what you say. It only acts while a voice command is running. It never taps Pay, Buy, Place order, Book or anything that spends money, and never types into password, OTP or card fields. Sending, posting, deleting, calling or installing needs a spoken "yes" first. Say "stop" at any time.</string>
 </resources>

@@ -3,7 +3,8 @@
 An Android app that turns a spare phone into a personal assistant. I leave my Nothing Phone 2
 at home on charge with its own SIM, carry a basic feature phone, and Loki keeps me on schedule
 by SMS and missed-call rings. It also has a chat screen, an offline model that runs on the phone,
-image generation, a Pinterest pin planner, job alerts from my mail and a password vault.
+image generation, a Pinterest pin planner, job alerts from my mail, a password vault, a video
+editor and hands-free voice control ("Hey Loki").
 
 **Everything runs on the phone. No computer is needed.** (There is an old optional Mac bridge,
 off by default, see the end.)
@@ -74,6 +75,75 @@ older `com.loki.app`.
 
 No analytics, no trackers. The only network calls are to the model and image providers you set
 up, Hugging Face for the model download, and the sites you open in Loki Browser.
+
+## New in 1.5
+
+### Video editor (CONFIG → Editor)
+
+A timeline editor built on Media3 Transformer, in the same black/red HUD style.
+
+- **Projects** are saved as JSON in the app's storage with their media copied in, so they survive
+  the gallery being cleaned up. Duplicate, rename, delete. Every change autosaves.
+- **Tracks:** main video track (videos and photos), text track, music/voice-over track and a
+  sticker track (PNG/JPG logos and stickers). Tap the timeline to move the playhead (▲).
+- **Cutting:** split at ▲, trim start/end to ▲, reorder (◀ ▶), delete, add more clips.
+- **Speed:** 0.25x to 4x per clip, and ramps (montage 1→3→1, slow-mo hit, build-up, ease out).
+- **Transitions:** fade from black, white flash, zoom punch, into each clip.
+- **Looks:** 8 filters (mono, sepia, warm, cool, vivid, faded, noir) with strength, your own 3D
+  `.cube` LUTs, crop presets, and aspect ratios 9:16, 1:1, 16:9, 4:5.
+- **Keyframes:** zoom and pan at the playhead; the editor eases between them.
+- **Text:** title, caption and label styles with short fades. **Auto-captions** come from offline
+  speech to text (Vosk, same model as voice) and handle speed changes and trims.
+- **Music:** add any audio file, set volume, loop, fade in/out, and **ducking**: music drops to 25%
+  while captions are on screen.
+- **Undo / redo** (100 steps).
+- **Export** at 720p or 1080p, 30 or 60 fps, H.264 + AAC, saved to Movies/Loki. Progress is shown.
+- **Preview:** a still frame at the playhead with the filter and text drawn on top, and **▶ play**
+  through Media3's CompositionPlayer.
+
+**Loki and bots can edit too.** New tools: `video_projects`, `video_new`, `video_quick_edit`,
+`video_edit` (aspect, filter, speed, ramp, transition, text, title, music, duck, volume),
+`video_captions` and `video_export`. Try "cut my last game into a 30 second short with a vivid
+filter and export it". A new **Editor** bot template has only these tools. The **Game Session**
+bot gets them as well.
+
+**Game sessions** now go through the editor. The session becomes a project (the recording is
+kept for the last 2 sessions), the same auto-edit is turned into clips and text, and the editor
+exports it. If that export fails, the 1.4 exporter is used, so a session still ends with a video.
+Re-edit it any time in CONFIG → Editor.
+
+### Hands-free voice (CONFIG → Voice)
+
+- **Offline wake word:** say "Hey Loki", wait for the beep (and the Glyph pulse), then talk. The
+  wake word, commands and the stop word are all recognised on the phone by Vosk with a small
+  Indian English model (38 MB download, checked by SHA-256, Apache 2.0). Only the command text goes
+  to the chat model, the same as typing it.
+- **Spoken replies** use the phone's text-to-speech in the FRIDAY tone, shortened for speech (no
+  lists or links read out). It picks an Indian or British English voice if one is installed.
+  Voice turns also show up in CHAT.
+- **Phone control** goes through a separate accessibility service, **Loki hands-free**:
+  - open any app by name
+  - scroll, back, home, recents, notifications
+  - read the screen out loud
+  - "tap <button>", "type <text>"
+  - multi-step tasks like "open YouTube and search lofi beats"
+  
+  For tasks, the agent reads the accessibility node tree first. Only when there's too little to go
+  on (games, custom-drawn screens) does it send a screenshot to the vision model from CONFIG →
+  Game. It takes one step at a time and stops after 12 steps.
+- **Same hard rule as the apps:**
+  - It never taps pay, buy, place order, book, request ride, subscribe, add money, UPI or anything
+    with a price on it, and no spoken "yes" unlocks these.
+  - It never types into password, OTP, PIN, CVV or card fields.
+  - Send, post, share, delete, call, install, allow, log out and add to cart need a clear spoken
+    "yes". Silence or anything unclear counts as no.
+  - Buttons with no label also need a yes.
+  - The check runs twice: once in the agent and again in the accessibility service, on the real
+    node text and its row.
+- **Stop word:** "stop" or "cancel" any time while it's working.
+- **Battery:** pauses below a battery level you pick (default 20%), while battery saver is on, or
+  whenever it isn't charging if you turn on "only while charging". A notification with **Stop
+  listening** shows whenever the mic is on.
 
 ## New in 1.4
 
@@ -267,8 +337,8 @@ Calling the agent phone from the owner number = instant `TODAY`.
 
 ## Install and set up on the phone
 
-1. Download `Loki-Agent-1.4.apk` (or the debug APK from the Actions tab) and open it. It updates
-   1.0-1.3 in place and keeps your data. Allow "Install unknown apps" for your browser/files app.
+1. Download `Loki-Agent-1.5.apk` (or the debug APK from the Actions tab) and open it. It updates
+   1.0-1.4 in place and keeps your data. Allow "Install unknown apps" for your browser/files app.
    If Play Protect warns, tap *More details → Install anyway*.
 2. Make sure the phone has a screen lock (PIN + fingerprint). The vault needs it, and pin jobs open
    over the lock screen so it can stay on.
@@ -299,8 +369,15 @@ Calling the agent phone from the owner number = instant `TODAY`.
        settings* step from 3 first.
    14. CONFIG → Apps: switch on the apps you want Loki to use and set the food default. Then try
        "navigate to <somewhere>" or "get milk from blinkit" in CHAT.
-   15. Optional: CONFIG → Bots for your own bots, CONFIG → Game for game sessions (needs a Gemini or
-       NVIDIA key for the vision part, and the CoC warning accepted for Clash of Clans).
+   15. Voice (only if you want hands-free): CONFIG → Voice → **download** the speech model (38 MB),
+       **allow microphone**, switch on **"Hey Loki"**. Say "Hey Loki", wait for the beep, then
+       "what's on my agenda".
+   16. Hands-free helper (for taps, scrolling, typing and opening apps by voice): Settings →
+       Accessibility → Installed apps → **Loki hands-free** → On. It's separate from the app helper
+       and works in every app, but only acts while a voice command is running.
+   17. Optional: CONFIG → Bots for your own bots, CONFIG → Game for game sessions (needs a Gemini or
+       NVIDIA key for the vision part, and the CoC warning accepted for Clash of Clans), CONFIG →
+       Editor for the video editor.
 4. Also on Nothing OS: open recents and lock the Loki card (long press → Lock), and keep the
    Google Calendar account syncing on this phone. In Gmail settings keep notifications on for the
    inbox (Loki only sees mail that makes a notification).
@@ -378,6 +455,41 @@ tokens by default (4096 possible), 4 threads by default (4-6).
   are rough. Vision costs one API call every few seconds (free tiers run out). Android 14 asks for
   screen-record permission every session; there is no way to make it permanent. No game audio is
   recorded. Captions are plain text overlays, one per clip.
+- **Editor transitions** fade from black or white, or zoom-punch, into a clip. They aren't
+  overlapping cross-dissolves, because Media3 1.5 can't overlap two clips on one track.
+- **Editor overlays** are pictures (stickers, logos). Picture-in-picture video isn't supported.
+- **Ducking** follows the captions, so music only ducks where there are captions. Volume changes
+  in steps (the fades are 4 steps), not as a smooth curve. Ramps are exported as short
+  constant-speed pieces, so a ramp is very slightly stepped.
+- **60 fps** export only gives real 60 fps if the source was filmed at 60. Nothing is interpolated.
+- **Preview:** ▶ play uses Media3's CompositionPlayer, which is still experimental. On some phones
+  it may not start; the still frame and the export always work. Text in the still preview is
+  placed approximately. Stay on the export screen until it says saved.
+- **Captions** use the small offline model: English only (good with Indian accents, not Hindi),
+  worse with music or noise behind the voice, and spelling can be off. Fix lines in the text tab.
+- **Game recordings** are kept for the last 2 sessions so they can be re-edited (about 60 MB per
+  recorded minute); older ones are deleted.
+- **Wake word:** "Loki" isn't a word the offline model knows, so it listens for "hey low key" /
+  "okay low key" / "low key". Close-sounding words like "lucky" can also wake it. It works best if
+  you say "Hey Loki", wait for the beep, then speak. Saying the command in the same breath only
+  works when it comes through clearly. This was tested with computer-generated voices on a PC, not
+  yet with a real voice on the phone's mic.
+- **Voice recognition** runs offline, so it's less accurate than Google's online one, and noisy rooms
+  make it worse. It can't hear you during a phone call or while another app holds the mic.
+- **The mic service** can only start while Loki is on screen (an Android 14 rule). After a reboot,
+  open Loki once and it turns itself back on. Android shows the green mic dot all the time while
+  it's listening.
+- **The spoken voice** is the phone's text-to-speech engine. "FRIDAY" is the wording and tone, not
+  a custom voice.
+- **Phone tasks** need one model call per step, so expect a few seconds per step on cloud models
+  and slower, weaker step choices on the offline 3B model. The screenshot fallback sends
+  screenshots to Gemini or NVIDIA. Turn it off in CONFIG → Voice if you don't want that. Apps
+  drawn without accessibility info (most games, some Flutter apps) can only be driven through the
+  screenshot fallback.
+- **The safety rules** match English button text. A pay button with no text and no label gets a
+  spoken "are you sure" rather than a hard block.
+- **Editor and voice testing:** the logic is unit tested, and the export and speech were run on
+  the Android emulator. Neither has been tried on the Nothing Phone yet.
 - **Bots** share the phone's models, so many scheduled bots at the same minute queue up.
 - No on-device image generation: Stable Diffusion models are 1-2 GB more and slow on a phone, so
   images use the cloud providers only.
@@ -391,7 +503,9 @@ by SHA-256) the first time, and Nothing's Glyph library (also checked by SHA-256
 ```bash
 ./gradlew testDebugUnitTest   # commands, scheduler, vault crypto, provider chain, downloader,
                               # images, pins, job alerts, flows, app tools and never-pay rules,
-                              # bots, game sessions, plus SMS/call handling on Robolectric
+                              # bots, game sessions, editor (timeline, ops, undo, codec, captions,
+                              # LUTs, ducking, export plan, tools), voice (commands, safety,
+                              # phone agent, battery), plus SMS/call handling on Robolectric
 ./gradlew assembleDebug       # app/build/outputs/apk/debug/app-debug.apk
 ```
 
@@ -436,30 +550,28 @@ app/src/main/java/com/loki/agent/
   bots/    bot model, file store (chat, notes, audit), schedules, scope + caps, handoff, runner
   game/    game sessions: vision action parser, scripted routines, the session loop, auto-edit
            plan (unit tested), screen recording service and the Media3 export
+  editor/  video editor: project model + JSON, timeline maths, edit ops + undo, captions, looks
+           and .cube LUTs, export plan (all unit tested), project store, editor tools, the Media3
+           exporter and Vosk speech-to-text for captions
+  voice/   hands-free: command parsing, speakable text, battery policy, PhoneSafety and the phone
+           agent loop (unit tested), the speech model download, the voice service (wake word,
+           TTS) and the hands-free accessibility service
   glyph/   Glyph lights: progress maths (unit tested), the Nothing SDK wrapper, on/off checks
   flow/    flow JSON parsing and the step runner (unit tested with a fake page)
   web/     Loki Browser, the job screen, WebView setup
   bridge/  client for the optional Mac bridge
 app/src/main/cpp/   JNI wrapper around llama.cpp
+app/src/debug/      debug-only adb hooks for testing the editor export and speech on an emulator
 app/src/main/assets/flows/pinterest_pin.json   the pin posting flow
 mac/       old optional Mac scripts (bridge, pin planner, Gmail watcher), not needed any more
 ```
 
-## Planned for 1.5
+## Maybe later
 
-Not built yet, written down so it doesn't get lost.
-
-1. **Video editor** (CapCut / Final Cut style) on Media3 Transformer and Composition: multi-track
-   timeline (video, overlay, text, audio); trim, split, reorder, speed and ramps, transitions;
-   text and auto-captions with on-device speech-to-text (Vosk or whisper.cpp tiny); filters and
-   LUTs, crop, 9:16 / 1:1 / 16:9; music with volume ducking; keyframes for position and scale;
-   export up to 1080p60; undo/redo and project files; HUD style UI. Exposed as tools so Loki and
-   bots can edit (for example to replace the simple game-session auto-edit).
-2. **Hands-free phone control**: offline wake word (Vosk keyword or openWakeWord style) and
-   on-device speech-to-text, spoken replies in the FRIDAY voice; an accessibility agent that opens
-   apps, taps, scrolls and types from the accessibility node tree first and a vision model when
-   needed. Same no-auto-pay / no-auto-book rule with a spoken confirm, a stop word, and a
-   battery-aware on/off.
+- Cross-dissolves and picture-in-picture video in the editor (waiting on Media3 support for
+  overlapping clips in a sequence).
+- A custom-trained wake word, so "Loki" doesn't have to be matched as "low key".
+- Smooth volume curves for ducking, and ducking from detected speech, not just captions.
 
 ## Advanced: Mac bridge (optional, off by default)
 
