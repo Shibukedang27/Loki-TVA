@@ -20,6 +20,8 @@
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <!-- lets a job from the Mac open the job screen while the app is in the background -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
     <application
         android:name=".LokiApp"
@@ -41,6 +43,21 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <activity
+            android:name=".web.BrowserActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Loki.Browser"
+            android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name=".web.FlowActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity="com.loki.agent.jobs"
+            android:theme="@style/Theme.Loki.Browser"
+            android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout" />
 
         <service
             android:name=".agent.AgentService"

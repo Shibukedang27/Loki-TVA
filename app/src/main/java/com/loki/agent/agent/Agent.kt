@@ -1,6 +1,8 @@
 package com.loki.agent.agent
 
 import android.content.Context
+import com.loki.agent.bridge.BridgeClient
+import com.loki.agent.bridge.BridgeException
 import com.loki.agent.brain.ChatMsg
 import com.loki.agent.brain.LlmClient
 import com.loki.agent.brain.LlmResult
@@ -19,9 +21,12 @@ import com.loki.agent.data.CalendarReader
 import com.loki.agent.data.ReminderStore
 import com.loki.agent.data.Settings
 import com.loki.agent.data.StateStore
+import com.loki.agent.web.BrowserActivity
+import com.loki.agent.web.FlowActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.time.Instant
@@ -91,6 +96,7 @@ object Agent {
         // wake at least every 15 min so calendar edits get picked up
         val next = minOf(result.nextWake ?: Long.MAX_VALUE, now + 15 * 60_000L)
         AlarmScheduler.scheduleAt(ctx, next)
+        scope.launch { try { pollMac(ctx) } catch (e: Exception) { log(ctx).add("error", "Mac poll: ${e.javaClass.simpleName}") } }
     }
 
     private fun toOwner(ctx: Context, text: String, tag: String): Boolean {
@@ -145,11 +151,85 @@ object Agent {
                 tick(ctx)
                 "Reminder set: " + cmd.at.format(DateTimeFormatter.ofPattern("EEE d MMM HH:mm", Locale.ENGLISH)) + " " + cmd.text
             }
+            Command.Sync -> {
+                tick(ctx)
+                val now2 = System.currentTimeMillis()
+                val items = agenda(ctx, now2).filter { it.start >= now2 && it.start < now2 + 48 * 3600_000L }
+                val cal = items.count { it.key.startsWith("cal:") }
+                "Synced. Next 2 days: $cal calendar events, ${items.size - cal} reminders."
+            }
+            Command.Status -> statusText(ctx)
+            Command.Apps -> macCommand(ctx, "apps")
+            Command.PausePosts -> macCommand(ctx, "skip")
+            Command.ResumePosts -> macCommand(ctx, "resume")
             is Command.Bad -> cmd.reason
             is Command.Other -> if (settings(ctx).brainForOwnerSms) brainReply(ctx, cmd.text)
             else "Unknown command. " + CommandParser.HELP_TEXT
         }
         if (reply != null) toOwner(ctx, AgendaText.clip(reply), "reply")
+    }
+
+    /** Bridge client if the Mac URL and token are set, else null. */
+    fun bridge(ctx: Context): BridgeClient? {
+        val s = settings(ctx)
+        if (s.bridgeUrl.isBlank() || s.bridgeToken.isBlank()) return null
+        return try { BridgeClient(s.bridgeUrl, s.bridgeToken) } catch (e: BridgeException) { null }
+    }
+
+    private fun macCommand(ctx: Context, text: String): String {
+        val b = bridge(ctx) ?: return "Mac bridge isn't set up in Loki settings."
+        return try {
+            b.command(text).ifBlank { "Mac sent an empty reply." }
+        } catch (e: BridgeException) {
+            log(ctx).add("mac", "Command '$text' failed: ${e.message}")
+            "Mac: ${e.message}."
+        }
+    }
+
+    fun statusText(ctx: Context): String {
+        val phone = "Phone: " + (if (AgentService.running) "running" else "service stopped") +
+            (if (nextAlertText.isNotBlank()) ", next $nextAlertText." else ", nothing coming up.")
+        val mac = if (bridge(ctx) == null) "Mac: not set up." else "Mac: " + macCommand(ctx, "status").removePrefix("Mac: ")
+        return "$phone $mac"
+    }
+
+    @Volatile private var lastMacPoll = 0L
+    @Volatile private var overlayWarned = false
+
+    /**
+     * Every 15 min: fetch texts the Mac wants sent (Gmail alerts, failures, 8 pm summary) and
+     * start the next due browser job. Returns a short summary for the UI.
+     */
+    fun pollMac(ctx: Context, force: Boolean = false): String {
+        val now = System.currentTimeMillis()
+        if (!force && now - lastMacPoll < 15 * 60_000L) return "skipped"
+        val b = bridge(ctx) ?: return "Mac bridge not set up"
+        lastMacPoll = now
+        val msgs = try { b.outbox() } catch (e: BridgeException) {
+            log(ctx).add("mac", "Poll failed: ${e.message}")
+            return "Mac: ${e.message}"
+        }
+        msgs.forEach { toOwner(ctx, AgendaText.clip(it, 600), "mac") }
+        if (!settings(ctx).bridgeJobs) return "${msgs.size} alerts, jobs are off"
+        if (BrowserActivity.inUse || FlowActivity.running) return "${msgs.size} alerts, browser busy so no job"
+        if (!android.provider.Settings.canDrawOverlays(ctx)) {
+            if (!overlayWarned) log(ctx).add("mac", "Not fetching jobs: 'Display over other apps' is off for Loki")
+            overlayWarned = true
+            return "${msgs.size} alerts, jobs need 'Display over other apps'"
+        }
+        val job = try { b.nextJob() } catch (e: BridgeException) {
+            log(ctx).add("mac", "Job fetch failed: ${e.message}")
+            return "${msgs.size} alerts, job fetch failed"
+        } ?: return "${msgs.size} alerts, no job due"
+        java.io.File(ctx.filesDir, FlowActivity.JOB_FILE).writeText(job)
+        try {
+            ctx.startActivity(android.content.Intent(ctx, FlowActivity::class.java)
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            log(ctx).add("mac", "Got a job from the Mac, starting it")
+        } catch (e: Exception) {
+            log(ctx).add("mac", "Could not open the job screen: ${e.javaClass.simpleName}")
+        }
+        return "${msgs.size} alerts, job started"
     }
 
     private fun brainReply(ctx: Context, text: String): String {

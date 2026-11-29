@@ -55,6 +55,15 @@ class Settings(context: Context) {
 
     var vaultAutoLockSeconds by int("vault_autolock", 120)
 
+    /** Mac bridge (mac/loki_bridge.py), e.g. http://100.x.y.z:8765 */
+    var bridgeUrl: String
+        get() = p.getString("bridge_url", "") ?: ""
+        set(v) = p.edit().putString("bridge_url", v.trim()).apply()
+    var bridgeToken: String
+        get() = secure.get("bridge_token")
+        set(v) = secure.put("bridge_token", v.trim())
+    var bridgeJobs by bool("bridge_jobs", true)
+
     fun endpoints(): List<LlmEndpoint> = buildList {
         if (macUrl.isNotBlank()) add(LlmEndpoint("Mac", macUrl, null, macModel))
         val g = groqKey

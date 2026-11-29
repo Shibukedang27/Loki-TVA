@@ -29,6 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -59,6 +60,7 @@ fun SetupScreen(modifier: Modifier, openSettings: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var refresh by remember { mutableIntStateOf(0) }
+    var bridgeMsg by remember { mutableStateOf("") }
     LifecycleResumeEffect(Unit) { refresh++; onPauseOrDispose { } }
 
     val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -106,9 +108,44 @@ fun SetupScreen(modifier: Modifier, openSettings: () -> Unit) {
                 Intent(AndroidSettings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${ctx.packageName}"))
             )
         }
+        StepRow("9. Display over other apps (lets Mac jobs open by themselves)", AndroidSettings.canDrawOverlays(ctx), "Open") {
+            activityLauncher.launch(
+                Intent(AndroidSettings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${ctx.packageName}"))
+            )
+        }
+        val bridgeOk = settings.bridgeUrl.isNotBlank() && settings.bridgeToken.isNotBlank()
+        StepRow("10. Mac bridge URL and token (optional)", bridgeOk, if (bridgeOk) "Change" else "Set") { openSettings() }
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("9. App info", style = MaterialTheme.typography.titleSmall)
+                Text("Mac bridge", style = MaterialTheme.typography.titleSmall)
+                Text("Test it first, then log in to your sites once in Loki Browser.", style = MaterialTheme.typography.bodySmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = {
+                        bridgeMsg = "Asking the Mac…"
+                        scope.launch {
+                            bridgeMsg = withContext(Dispatchers.IO) {
+                                val b = Agent.bridge(ctx.applicationContext)
+                                if (b == null) "Set the Mac URL and token in Settings first."
+                                else try { "Mac says: " + b.ping() } catch (e: Exception) { "No answer: ${e.message}" }
+                            }
+                        }
+                    }) { Text("Test: Mac bridge") }
+                    OutlinedButton(onClick = {
+                        bridgeMsg = "Checking…"
+                        scope.launch {
+                            bridgeMsg = withContext(Dispatchers.IO) { Agent.pollMac(ctx.applicationContext, force = true) }
+                        }
+                    }) { Text("Check Mac now") }
+                }
+                OutlinedButton(onClick = {
+                    ctx.startActivity(Intent(ctx, com.loki.agent.web.BrowserActivity::class.java))
+                }) { Text("Open Loki Browser") }
+                if (bridgeMsg.isNotEmpty()) Text(bridgeMsg, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("11. App info", style = MaterialTheme.typography.titleSmall)
                 Text(
                     "Set Battery to 'Unrestricted'. If SMS or phone permission says 'Restricted setting', " +
                         "tap the 3 dots here and choose 'Allow restricted settings', then come back.",

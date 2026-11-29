@@ -108,6 +108,46 @@ class AgentFlowTest {
         assertTrue(lastSms()!!.second.startsWith("Today "))
     }
 
+    @Test fun syncReloads() = runBlocking {
+        Agent.reminders(app).add(System.currentTimeMillis() + 3600_000L, "Lab")
+        Agent.onSms(app, owner, "SYNC")
+        assertEquals("Synced. Next 2 days: 0 calendar events, 1 reminders.", lastSms()!!.second)
+    }
+
+    @Test fun macCommandsWithoutBridge() = runBlocking {
+        Agent.onSms(app, owner, "APPS")
+        assertEquals("Mac bridge isn't set up in Loki settings.", lastSms()!!.second)
+    }
+
+    @Test fun macCommandsGoThroughBridge() = runBlocking {
+        val fake = com.loki.agent.bridge.FakeBridge("tok-123")
+        try {
+            Agent.settings(app).bridgeUrl = fake.url
+            Agent.settings(app).bridgeToken = "tok-123"
+            Agent.onSms(app, owner, "apps")
+            assertEquals("Latest: Acme - interview", lastSms()!!.second)
+            Agent.onSms(app, owner, "pause")
+            assertEquals("OK, no posting today.", lastSms()!!.second)
+            Agent.onSms(app, owner, "status")
+            assertTrue(logText(), logText().contains("Mac: Today: 2 posted, 0 failed, 3 queued."))
+            // alerts waiting on the Mac get texted to the owner
+            val summary = Agent.pollMac(app, force = true)
+            assertTrue(summary, summary.startsWith("1 alerts"))
+            assertTrue(logText().contains("SMS to owner: INTERVIEW: Acme - call on Monday"))
+        } finally {
+            fake.stop()
+            Agent.settings(app).bridgeUrl = ""
+        }
+    }
+
+    @Test fun bridgeTokenIsStoredEncrypted() {
+        Agent.settings(app).bridgeToken = "tok-xyz"
+        // goes through SecureStore (the in-memory stand-in here), never plain prefs
+        assertEquals("tok-xyz", SecureStore.memoryOverride!!["bridge_token"])
+        val plain = app.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE).all
+        assertFalse(plain.values.any { it == "tok-xyz" })
+    }
+
     @Test fun noOwnerNumberMeansNothingSent() = runBlocking {
         Agent.settings(app).ownerNumber = ""
         Agent.onSms(app, stranger, "hello")

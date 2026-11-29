@@ -22,3 +22,11 @@ secrets.properties
 *.apk
 *.aab
 *.idsig
+
+# Mac scripts: caches and anything personal (these live in ~/loki, but just in case)
+__pycache__/
+*.pyc
+mac/config.json
+mac/credentials.json
+mac/token.json
+mac/products.csv

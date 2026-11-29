@@ -65,6 +65,9 @@ fun SettingsScreen(modifier: Modifier) {
     var groqModel by remember { mutableStateOf(s.groqModel) }
     var nvKey by remember { mutableStateOf(s.nvidiaKey) }
     var nvModel by remember { mutableStateOf(s.nvidiaModel) }
+    var bridgeUrl by remember { mutableStateOf(s.bridgeUrl) }
+    var bridgeToken by remember { mutableStateOf(s.bridgeToken) }
+    var bridgeJobs by remember { mutableStateOf(s.bridgeJobs) }
     var autoLock by remember { mutableStateOf(s.vaultAutoLockSeconds.toString()) }
     var testResult by remember { mutableStateOf("") }
 
@@ -83,6 +86,7 @@ fun SettingsScreen(modifier: Modifier) {
         s.brainForOwnerSms = brainSms
         s.macUrl = macUrl; s.macModel = macModel; s.groqKey = groqKey; s.groqModel = groqModel
         s.nvidiaKey = nvKey; s.nvidiaModel = nvModel
+        s.bridgeUrl = bridgeUrl; s.bridgeToken = bridgeToken; s.bridgeJobs = bridgeJobs
         s.vaultAutoLockSeconds = autoLock.toIntOrNull()?.coerceIn(15, 3600) ?: 120
         Agent.log(ctx).add("settings", "Settings saved")
         scope.launch(Dispatchers.IO) { Agent.tick(ctx) }
@@ -122,6 +126,11 @@ fun SettingsScreen(modifier: Modifier) {
         Field("Groq model", groqModel) { groqModel = it }
         Field("NVIDIA API key (optional)", nvKey, secret = true) { nvKey = it }
         Field("NVIDIA model", nvModel) { nvModel = it }
+
+        Section("Mac bridge (mac/loki_bridge.py)")
+        Field("Mac bridge URL, e.g. http://100.x.y.z:8765", bridgeUrl, KeyboardType.Uri) { bridgeUrl = it }
+        Field("Mac bridge token (from ~/loki/config.json)", bridgeToken, secret = true) { bridgeToken = it }
+        Toggle("Run browser jobs from the Mac (pins)", bridgeJobs) { bridgeJobs = it }
 
         Section("Vault")
         Field("Auto-lock after (seconds)", autoLock, KeyboardType.Number) { autoLock = it }

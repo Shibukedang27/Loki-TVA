@@ -19,6 +19,17 @@ class CommandParserTest {
         assertEquals(Command.Ok, CommandParser.parse("Okay!", now))
     }
 
+    @Test fun macCommands() {
+        assertEquals(Command.Sync, CommandParser.parse("sync", now))
+        assertEquals(Command.Status, CommandParser.parse("Status", now))
+        assertEquals(Command.Apps, CommandParser.parse("APPS", now))
+        assertEquals(Command.Apps, CommandParser.parse("applications", now))
+        assertEquals(Command.PausePosts, CommandParser.parse("pause", now))
+        assertEquals(Command.ResumePosts, CommandParser.parse("resume", now))
+        // SKIP still means "skip the next reminder", not posting
+        assertEquals(Command.Skip, CommandParser.parse("skip", now))
+    }
+
     @Test fun remindLaterToday() {
         val c = CommandParser.parse("REMIND 18:30 call Ravi", now)
         assertEquals(Command.Remind(LocalDateTime.of(2026, 11, 29, 18, 30), "call Ravi"), c)

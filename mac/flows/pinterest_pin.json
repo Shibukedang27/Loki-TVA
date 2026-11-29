@@ -1,0 +1,18 @@
+{
+  "name": "pinterest_pin",
+  "note": "Posts one image pin through pinterest.com/pin-creation-tool. Selectors are untested guesses: if a step fails, open Loki Browser on that page, tap 'Dump page' and fix the selectors from the newest file in ~/loki/dumps.",
+  "steps": [
+    {"do": "open", "url": "https://www.pinterest.com/pin-creation-tool/"},
+    {"do": "wait", "sel": ["input[type=file]#storyboard-upload-input", "input[type=file]"], "timeout": 40},
+    {"do": "upload", "sel": "input[type=file]"},
+    {"do": "sleep", "min": 3, "max": 6},
+    {"do": "type", "sel": ["#storyboard-selector-title", "input[placeholder*='title' i]", "textarea[placeholder*='title' i]"], "text": "{{title}}"},
+    {"do": "type", "sel": ["[data-test-id='storyboard-description-field-container'] [contenteditable='true']", "div[contenteditable='true'][aria-label*='escription' i]", "div[contenteditable='true']"], "text": "{{description}}"},
+    {"do": "type", "sel": ["#WebsiteField", "input[placeholder*='link' i]", "input[name='link']"], "text": "{{link}}"},
+    {"do": "click", "sel": ["[data-test-id='board-dropdown-select-button']", "button[aria-label*='board' i]", "[data-test-id*='board-dropdown']"], "optional": true},
+    {"do": "type", "sel": ["#pickerSearchField", "input[placeholder*='Search' i]"], "text": "{{board}}", "optional": true, "timeout": 8},
+    {"do": "click", "text": "{{board}}", "optional": true, "timeout": 8},
+    {"do": "click", "sel": ["[data-test-id='storyboard-creation-nav-done'] button", "button"], "text": "Publish", "timeout": 20},
+    {"do": "wait", "sel": ["div", "span", "h1", "h2"], "text": "published", "timeout": 30, "optional": true}
+  ]
+}

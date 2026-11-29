@@ -1,0 +1,18 @@
+{
+  "token": "change-me-to-a-long-secret",
+  "bind": "0.0.0.0",
+  "port": 8765,
+  "model": "qwen3:8b",
+  "ollama_url": "http://localhost:11434",
+
+  "amazon_tag": "yourtag-21",
+  "disclosure": "#ad As an Amazon Associate I earn from qualifying purchases.",
+  "pins_per_day": 5,
+  "pin_window": [10, 20],
+  "default_board": "Gadgets & Finds",
+  "brand": "la Stampa",
+
+  "gmail_query": "(internship OR application OR applied OR interview OR shortlisted OR assignment OR assessment OR offer OR \"next steps\" OR \"not moving forward\" OR regret OR from:internshala.com OR from:linkedin.com OR from:upwork.com) -category:promotions",
+  "gmail_every_min": 20,
+  "digest_hour": 20
+}

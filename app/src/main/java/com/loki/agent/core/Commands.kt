@@ -9,6 +9,11 @@ sealed class Command {
     object Skip : Command()
     object Help : Command()
     object Ok : Command()
+    object Sync : Command()
+    object Status : Command()
+    object Apps : Command()
+    object PausePosts : Command()
+    object ResumePosts : Command()
     data class Remind(val at: LocalDateTime, val text: String) : Command()
     data class Bad(val reason: String) : Command()
     data class Other(val text: String) : Command()
@@ -18,7 +23,8 @@ sealed class Command {
 object CommandParser {
     const val HELP_TEXT = "Loki commands: TODAY, TOMORROW, REMIND 18:30 call Ravi " +
         "(REMIND TOMORROW 08:00 text for tomorrow), SKIP = skip next reminder, " +
-        "OK = stop a reminder, HELP"
+        "OK = stop a reminder, SYNC = reload calendar, STATUS, APPS = job applications, " +
+        "PAUSE / RESUME = pin posting, HELP"
 
     private val remindRe = Regex(
         """^REMIND\s+(TOMORROW\s+)?(\d{1,2})(?:[:.](\d{2}))?\s*(AM|PM)?\s+(.+)$""",
@@ -34,6 +40,11 @@ object CommandParser {
             "SKIP" -> return Command.Skip
             "HELP", "?" -> return Command.Help
             "OK", "OKAY", "K", "DONE" -> return Command.Ok
+            "SYNC" -> return Command.Sync
+            "STATUS" -> return Command.Status
+            "APPS", "APPLICATIONS" -> return Command.Apps
+            "PAUSE", "PAUSE POSTS", "NOPOST" -> return Command.PausePosts
+            "RESUME", "RESUME POSTS" -> return Command.ResumePosts
         }
         if (word == "REMIND" || word.startsWith("REMIND ")) return parseRemind(text, now)
         return Command.Other(text)
