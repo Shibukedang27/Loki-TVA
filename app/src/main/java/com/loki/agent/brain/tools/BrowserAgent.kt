@@ -21,10 +21,13 @@ object BrowserAgent {
     const val SPEC = """browser_task(goal)  - does a task in Loki Browser by itself, step by step (any website, his logins kept): open, search, click, type, read, scroll"""
 
     data class El(val i: Int, val role: String, val text: String, val aria: String, val editable: Boolean, val secret: Boolean,
-                  val x: Int, val y: Int, val w: Int, val h: Int, val inView: Boolean) {
+                  val x: Int, val y: Int, val w: Int, val h: Int, val inView: Boolean, val kind: String = "") {
         val label: String get() = (text.ifBlank { aria }).take(80)
         val all: String get() = "$text $aria"
     }
+
+    /** Actions that may legitimately repeat (scrolling down a long page, waiting for a load). */
+    private val REPEATABLE = setOf("scroll", "wait", "back")
 
     data class Snap(val url: String, val title: String, val els: List<El>, val text: String, val scrollY: Int, val scrollH: Int, val vh: Int, val focused: String)
 
@@ -57,6 +60,8 @@ Reply with ONE JSON object and nothing else. Actions:
 {"action":"back"}
 {"action":"read","index":N}   (index optional: whole page)
 {"action":"done","success":true,"answer":"what you did or found, quoting the page"}
+Boxes marked SEARCH-BOX are for finding things (a contact, a product); the words of a message go in the MESSAGE-BOX,
+which usually appears only after you open the chat. Never repeat an action that didn't work; do something different.
 Rules: only use indexes from the list. Never type into SECRET fields (passwords, OTPs, PINs, cards). Never press pay, buy, order or book.
 If the page needs him (his login, an OTP, a captcha), reply {"action":"ask_user","why":"login"} (or "otp" / "captcha"): Loki pings him,
 waits while he does it, then you carry on. If an action did nothing, try another way
@@ -69,7 +74,7 @@ waits while he does it, then you carry on. If an action did nothing, try another
             Snap(o.optString("url"), o.optString("title"), (0 until a.length()).map { k ->
                 val e = a.getJSONObject(k)
                 El(e.getInt("i"), e.optString("role"), e.optString("text"), e.optString("aria"), e.optBoolean("editable"), e.optBoolean("secret"),
-                    e.optInt("x"), e.optInt("y"), e.optInt("w"), e.optInt("h"), e.optBoolean("inView", true))
+                    e.optInt("x"), e.optInt("y"), e.optInt("w"), e.optInt("h"), e.optBoolean("inView", true), e.optString("kind"))
             }, o.optString("text"), o.optInt("scrollY"), o.optInt("scrollH"), o.optInt("vh"), o.optString("focused"))
         } catch (e: Exception) { null }
     }
@@ -80,7 +85,7 @@ waits while he does it, then you carry on. If an action did nothing, try another
         val lines = els.joinToString("\n") { e ->
             val extra = buildList {
                 if (e.aria.isNotBlank() && e.aria != e.text) add("aria=\"${e.aria.take(50)}\"")
-                if (e.editable) add("EDITABLE")
+                if (e.editable) add(when (e.kind) { "search" -> "EDITABLE SEARCH-BOX"; "compose" -> "EDITABLE MESSAGE-BOX"; else -> "EDITABLE" })
                 if (e.secret) add("SECRET")
                 if (!e.inView) add(if (e.y > 0) "below" else "above")
             }.joinToString(" ")
@@ -192,7 +197,7 @@ waits while he does it, then you carry on. If an action did nothing, try another
                 st.history += "opened $u"
             }
         }
-        var nullSnaps = 0; var invalid = 0; var lastSig = ""; var repeats = 0
+        var nullSnaps = 0; var invalid = 0; var lastSig = ""; var repeats = 0; var blocked = 0
         while (st.step < maxSteps) {
             settle(b)
             val snap = parseSnap(b.js(PageJs.call("return __lk.snap(150)")))
@@ -221,6 +226,17 @@ waits while he does it, then you carry on. If an action did nothing, try another
             invalid = 0
             val sig = "${act.name}|${act.index}|${act.text}|${act.key}|${act.url}|${act.dir}|${act.seconds}"
             repeats = if (sig == lastSig) repeats + 1 else 0; lastSig = sig
+            // the same action twice already and it's asked for a third time: don't do it, make the model replan
+            if (repeats >= 2 && act.name !in REPEATABLE) {
+                blocked++
+                line(b, st, "same step 3 times · changing approach")
+                st.history += "step ${st.step}: NOT DONE: ${describe(act, snap)} was already done twice in a row and didn't get closer. " +
+                    "REPLAN: think about why it failed, then use a DIFFERENT element or way (the MESSAGE-BOX not the SEARCH-BOX, press Enter, a row in the list, scroll, open a URL)."
+                if (blocked >= 3) return Result(false, "I kept getting stuck on the same step (${describe(act, snap)}), so I stopped after ${st.step} steps. " +
+                    if (st.sent) "The send did go through." else "Nothing was sent or bought.", st.steps, sent = st.sent)
+                repeats = 0; lastSig = ""
+                continue
+            }
             if (act.name == "done") {
                 val ans = act.answer?.trim().orEmpty().ifBlank { if (act.success) "Done." else "I couldn't finish that." }
                 line(b, st, "done · ${ans.take(60)}")
@@ -239,10 +255,10 @@ waits while he does it, then you carry on. If an action did nothing, try another
             val out = act(act, snap, b, mode, st, think, maxSteps)
             if (out is Out.Wait) return Result(true, out.question + " Say yes and I'll carry on.", st.steps, pending = out.pending)
             out as Out.Done
-            st.history += "step ${st.step}: ${describe(act, snap)} → ${out.note}" + if (repeats >= 2) " (you've done this ${repeats + 1} times; try something different)" else ""
+            st.history += "step ${st.step}: ${describe(act, snap)} → ${out.note}" + if (repeats >= 1) " (you've now done this twice in a row; if it didn't work, do something different next)" else ""
             line(b, st, "${describe(act, snap)} ${if (out.ok) "✓" else "✕"} ${out.note.take(50)}")
             st.fails = if (out.ok) 0 else st.fails + 1
-            if (st.fails >= 5 || repeats >= 4) return Result(false, "I got stuck after ${st.step} steps (last: ${out.note}), so I stopped. " +
+            if (st.fails >= 5 || repeats >= 6) return Result(false, "I got stuck after ${st.step} steps (last: ${out.note}), so I stopped. " +
                 if (st.sent) "The send did go through." else "Nothing was sent or bought.", st.steps, sent = st.sent)
         }
         return Result(false, "I used all $maxSteps steps without finishing, boss." + if (st.sent) " The send did go through." else " Nothing was sent.", st.steps, sent = st.sent)

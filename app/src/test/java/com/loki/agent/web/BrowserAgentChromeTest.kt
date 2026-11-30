@@ -247,4 +247,26 @@ class BrowserAgentChromeTest {
             assertTrue(r.answer, r.answer.contains("you skipped that"))
         } finally { BrowserAgent.handoffWaitMs = 600_000 }
     }
+
+    /** The same action asked for a third time in a row isn't done; the model is told to replan, and it does. */
+    @Test fun sameActionThreeTimesIsBlockedAndReplans() {
+        var last = ""
+        val think = model { p, _ ->
+            last = p
+            if (p.contains("REPLAN")) """{"action":"done","success":false,"answer":"Clicking Search did nothing, stopping."}"""
+            else """{"action":"click","index":${idx(p, "\"Search\"")}}"""
+        }
+        val r = BrowserAgent.run("look around toyshop.in", c, Mode.ASK, think)
+        val hist = last.substringAfter("DONE SO FAR:").substringBefore("PAGE:")
+        assertEquals(hist, 2, Regex("""step \d+: click""").findAll(hist).count())
+        assertTrue(hist, hist.contains("NOT DONE"))
+        assertFalse(r.ok)
+    }
+
+    /** The element list marks which box is for searching and which is for writing a message. */
+    @Test fun searchBoxIsMarked() {
+        var seen = ""
+        BrowserAgent.run("look at toyshop.in", c, Mode.ASK, model { p, _ -> seen = p; """{"action":"done","success":true,"answer":"ok"}""" })
+        assertTrue(seen, Regex("""\[\d+] \S+ "[^"]*"[^\n]*Search products[^\n]*EDITABLE SEARCH-BOX""").containsMatchIn(seen))
+    }
 }

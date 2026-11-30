@@ -112,4 +112,17 @@ class WhatsAppPhoneChromeTest {
         assertEquals("Amma", c.js("String(__open())"))
         assertTrue(sent().isEmpty())
     }
+
+    /** What the generic agent loop sees on WhatsApp: the search box marked SEARCH, the footer box marked MESSAGE (the header decoy is SEARCH). */
+    @Test fun agentSnapshotMarksSearchAndMessageBoxes() {
+        fresh("open=")
+        val list = org.json.JSONObject(c.js(PageJs.call("return __lk.snap(150)"))!!).getJSONArray("els")
+        val kinds = (0 until list.length()).map { list.getJSONObject(it) }.filter { it.optBoolean("editable") }.map { it.optString("aria") + "=" + it.optString("kind") }
+        assertTrue(kinds.toString(), kinds.any { it.startsWith("Search input textbox") && it.endsWith("=search") })
+        c.js(PageJs.wa("return __wa.pick('Amma')")); Thread.sleep(500)
+        val chat = org.json.JSONObject(c.js(PageJs.call("return __lk.snap(150)"))!!).getJSONArray("els")
+        val k2 = (0 until chat.length()).map { chat.getJSONObject(it) }.filter { it.optBoolean("editable") }.map { it.optString("aria") + "=" + it.optString("kind") }
+        assertTrue(k2.toString(), k2.any { it.startsWith("Type a message") && it.endsWith("=compose") })
+        assertTrue(k2.toString(), k2.filter { it.startsWith("Search") }.all { it.endsWith("=search") })
+    }
 }

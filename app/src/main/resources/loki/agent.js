@@ -54,6 +54,16 @@ if (!window.__lk) window.__lk = (function () {
     if (t === 'textarea') return 'textbox';
     return t;
   }
+  /* which text box is which: 'search' (a search/filter box) or 'compose' (where a message/post/comment is written) */
+  function kindOf(e) {
+    var ed = e.isContentEditable || e.tagName === 'INPUT' || e.tagName === 'TEXTAREA';
+    if (!ed) return '';
+    var a = ((e.getAttribute('aria-label') || '') + ' ' + (e.getAttribute('aria-placeholder') || '') + ' ' + (e.getAttribute('placeholder') || '') + ' ' +
+      (e.getAttribute('title') || '') + ' ' + (e.getAttribute('name') || '')).toLowerCase();
+    if (/search|filter|find/.test(a) || (e.type || '').toLowerCase() === 'search' || e.getAttribute('role') === 'searchbox' || e.closest('[role=search],#side,form[action*=search]')) return 'search';
+    if (/type a message|message|reply|comment|write|compose|caption|post|say something|what's on your mind|chat/.test(a) || e.closest('footer')) return 'compose';
+    return '';
+  }
   function snap(max) {
     max = max || 150;
     [].slice.call(document.querySelectorAll('[' + IDX + ']')).forEach(function (e) { e.removeAttribute(IDX); });
@@ -63,7 +73,7 @@ if (!window.__lk) window.__lk = (function () {
       if (!l.text && !l.aria && !e.isContentEditable && ['INPUT', 'TEXTAREA', 'SELECT'].indexOf(e.tagName) < 0) continue;
       e.setAttribute(IDX, String(n));
       out.push({ i: n, role: role(e), text: l.text, aria: l.aria, editable: !!(e.isContentEditable || e.tagName === 'INPUT' || e.tagName === 'TEXTAREA'),
-        secret: secret(e), x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height), inView: inView(r) });
+        secret: secret(e), kind: kindOf(e), x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height), inView: inView(r) });
       n++;
     }
     var text = clean((document.body && document.body.innerText) || '').slice(0, 2500);
