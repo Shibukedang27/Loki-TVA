@@ -17,6 +17,8 @@ if (!window.__lk) window.__lk = (function () {
       e.getAttribute('aria-placeholder'), e.getAttribute('data-placeholder'), e.getAttribute('alt')];
     var t = clean(e.innerText || e.textContent || '');
     if (e.tagName === 'INPUT' || e.tagName === 'TEXTAREA' || e.tagName === 'SELECT') t = clean(e.value || '');
+    /* a password / OTP / card field's contents never leave the page (not to the model, not to the log) */
+    if (secret(e)) t = e.value ? '(filled, hidden)' : '';
     var seen = {}, uniq = parts.filter(function (x) { x = clean(x); if (!x || seen[x.toLowerCase()]) return false; seen[x.toLowerCase()] = 1; return true; });
     var a = clean(uniq.join(' · '));
     return { text: t.slice(0, 80), aria: a.slice(0, 80) };
@@ -105,7 +107,7 @@ if (!window.__lk) window.__lk = (function () {
     fire(target, p.cx, p.cy);
     return JSON.stringify({ ok: true, x: p.x, y: p.y, label: label(e).text || label(e).aria });
   }
-  function valueOf(e) { return e.isContentEditable ? clean(e.innerText) : (e.value || ''); }
+  function valueOf(e) { if (secret(e)) return e.value ? '(hidden)' : ''; return e.isContentEditable ? clean(e.innerText) : (e.value || ''); }
   function selectAll(e) {
     if (e.isContentEditable) { var r = document.createRange(); r.selectNodeContents(e); var s = getSelection(); s.removeAllRanges(); s.addRange(r); }
     else if (e.select) e.select();

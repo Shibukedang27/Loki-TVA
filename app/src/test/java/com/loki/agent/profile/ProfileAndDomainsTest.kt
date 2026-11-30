@@ -1,0 +1,79 @@
+package com.loki.agent.profile
+
+import com.loki.agent.brain.Persona
+import com.loki.agent.web.Domains
+import com.loki.agent.web.LoginVault
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+class ProfileAndDomainsTest {
+    private val sample = BossProfile(name = "Asha Verma", callMe = "chief", emails = listOf("asha@example.org"), phone = "+15550100",
+        selfChat = "Asha (You)", city = "Pune", nicknames = "mom = Amma\nbro: Ravi Verma", never = "post on LinkedIn\nemail my professors")
+
+    @Before fun up() { Boss.p = BossProfile(); mem = "" ; LoginVault.store = object : LoginVault.Store { override fun load() = mem; override fun save(json: String) { mem = json } } }
+    @After fun down() { Boss.p = BossProfile(); LoginVault.store = null }
+    private var mem = ""
+
+    @Test fun freshInstallHasNoPersonalData() {
+        val p = BossProfile()
+        assertTrue(p.isEmpty); assertEquals("boss", p.address); assertEquals("", p.name)
+        val prompt = Persona.chat("", "now", "")
+        assertTrue(prompt, prompt.contains("the owner's personal assistant"))
+        assertTrue(prompt.contains("haven't filled in their profile"))
+    }
+
+    @Test fun profileGoesIntoThePrompt() {
+        Boss.p = sample
+        val prompt = Persona.chat("", "now", "")
+        assertTrue(prompt.contains("You are Loki, Asha Verma's personal assistant"))
+        assertTrue(prompt.contains("Call them \"chief\""))
+        assertTrue(prompt.contains("City: Pune"))
+        assertTrue(prompt.contains("NEVER DO THESE: post on LinkedIn; email my professors"))
+    }
+
+    @Test fun addressReplacesBoss() {
+        assertEquals("Done, chief. Chief, it's set.", sample.address("Done, boss. Boss, it's set."))
+        assertEquals("Done, boss.", BossProfile().address("Done, boss."))
+        assertEquals("embossed", sample.address("embossed"))
+    }
+
+    @Test fun nicknamesAndSelfChat() {
+        assertEquals("Amma", sample.nickname("Mom")); assertEquals("Ravi Verma", sample.nickname("bro")); assertNull(sample.nickname("dad"))
+        assertEquals("Asha (You)", sample.selfChatName()); assertEquals("Asha Verma", sample.copy(selfChat = "").selfChatName())
+    }
+
+    @Test fun jsonRoundTrip() = assertEquals(sample, BossProfile.fromJson(sample.toJson()))
+
+    @Test fun registrableDomains() {
+        assertEquals("google.com", Domains.registrable("accounts.google.com"))
+        assertEquals("bbc.co.uk", Domains.registrable("www.bbc.co.uk"))
+        assertEquals("irctc.co.in", Domains.registrable("www.irctc.co.in"))
+        assertNull(Domains.registrable("co.uk")); assertNull(Domains.registrable("192.168.1.5")); assertNull(Domains.registrable("localhost"))
+        assertNull(Domains.registrable("gооgle.com")) // Cyrillic o's
+    }
+
+    @Test fun savedLoginOnlyOnItsExactSite() {
+        assertTrue(Domains.sameSite("https://accounts.github.com/login", "github.com"))
+        assertTrue(Domains.sameSite("https://github.com/login", "https://www.github.com/"))
+        listOf("http://github.com/login", "https://github.com.evil.io/login", "https://g1thub.com/login", "https://githubb.com/",
+            "https://evil.io/?next=github.com", "https://xn--github-xyz.com/", "https://github.co/").forEach {
+            assertFalse(it, Domains.sameSite(it, "github.com"))
+        }
+        assertFalse(Domains.sameSite("https://alice.github.io/", "https://bob.github.io/"))
+    }
+
+    @Test fun loginVaultAllowAndRevoke() {
+        assertTrue(LoginVault.set("e1", "https://github.com/login", "asha", "s3cret!", true))
+        assertEquals("asha", LoginVault.forUrl("https://github.com/session")?.username)
+        assertNull(LoginVault.forUrl("https://github.com.evil.io/"))
+        assertNull(LoginVault.forUrl("http://github.com/"))
+        assertFalse(LoginVault.set("e2", "not a site", "x", "y", true))
+        LoginVault.set("e1", "", "", "", false)
+        assertNull(LoginVault.forUrl("https://github.com/session"))
+    }
+}
