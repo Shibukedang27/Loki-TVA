@@ -28,6 +28,29 @@ class AndroidToolEnv(private val ctx: Context) : ToolEnv {
         )
     }
     override val caps: com.loki.agent.brain.tools.Caps get() = caps(ctx)
+    override val browser: com.loki.agent.brain.tools.BrowserEnv by lazy { com.loki.agent.web.AndroidBrowserEnv(ctx) }
+    override val mode: com.loki.agent.brain.tools.Mode
+        get() = if (Agent.settings(ctx).bypass) com.loki.agent.brain.tools.Mode.BYPASS else com.loki.agent.brain.tools.Mode.ASK
+    override val ownerName: String get() = Agent.settings(ctx).ownerName
+    override val ownerNumber: String get() = Agent.settings(ctx).ownerNumber
+
+    override fun contacts(): com.loki.agent.brain.tools.ContactLookup {
+        if (ctx.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+            return com.loki.agent.brain.tools.ContactLookup(false, emptyList())
+        val out = mutableListOf<com.loki.agent.brain.tools.Contact>()
+        ctx.contentResolver.query(android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+            arrayOf(android.provider.ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER),
+            null, null, null)?.use { c ->
+            while (c.moveToNext() && out.size < 5000) {
+                val n = c.getString(0) ?: continue; val num = c.getString(1) ?: continue
+                out += com.loki.agent.brain.tools.Contact(n, num)
+            }
+        }
+        return com.loki.agent.brain.tools.ContactLookup(true, out)
+    }
+
+    override fun openSms(number: String, text: String): Boolean =
+        start(Intent(Intent.ACTION_SENDTO, android.net.Uri.parse("smsto:" + android.net.Uri.encode(number))).putExtra("sms_body", text))
 
     private val zone = ZoneId.systemDefault()
     override val now: LocalDateTime get() = LocalDateTime.now(zone)

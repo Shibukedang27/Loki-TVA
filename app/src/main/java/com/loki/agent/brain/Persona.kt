@@ -16,15 +16,20 @@ object Persona {
         owner: String, now: String, schedule: String,
         apps: Set<AppId> = emptySet(), tools: Set<String>? = null, voice: String? = null, extra: String = "",
         caps: com.loki.agent.brain.tools.Caps = com.loki.agent.brain.tools.Caps(),
+        mode: com.loki.agent.brain.tools.Mode = com.loki.agent.brain.tools.Mode.ASK,
     ): String {
         fun ok(n: String) = tools == null || n in tools
-        val baseSpec = ToolRunner.PROMPT_SPEC.lines().filter { l -> ok(l.substringBefore('(').trim()) }
+        val baseSpec = (ToolRunner.PROMPT_SPEC.lines() + com.loki.agent.brain.tools.Messaging.spec(mode).lines() +
+            com.loki.agent.brain.tools.BrowserTools.SPEC.lines()).filter { l -> l.isNotBlank() && ok(l.substringBefore('(').trim()) }
         val appSpec = AppTools.spec(apps).lines().filter { it.isNotBlank() && ok(it.substringBefore('(').trim()) }
         val videoSpec = com.loki.agent.editor.EditorTools.SPEC.lines().filter { it.isNotBlank() && ok(it.substringBefore('(').trim()) }
         val kinds = apps.filter { a -> appSpec.isNotEmpty() }.map { it.kind }.toSet()
         val can = buildList {
             add("set and cancel reminders, read his calendar and reminders, list job updates, plan and post Pinterest pins (only ones he approved), make images")
             if (ok("open_app") || ok("open_url") || ok("web_search") || ok("dial")) addAll(caps.can())
+            if (ok("whatsapp_message")) add("send WhatsApp messages through WhatsApp Web in Loki Browser" +
+                if (mode == com.loki.agent.brain.tools.Mode.BYPASS) " (Bypass is on: it presses send itself)" else " (it types the message, then sends after his yes)")
+            if (ok("browser_read")) add("control Loki Browser on any site: read the page, click, type, press Enter, scroll")
             else if (ok("open_site")) add("open a site in Loki Browser")
             if (videoSpec.isNotEmpty()) add("make and edit videos in Loki's editor (cuts, speed, text, captions, music) and export them to Movies/Loki")
             if (AppKind.SHOP in kinds || AppKind.QUICK in kinds) add("search and compare product prices in ${apps.filter { it.kind == AppKind.SHOP || it.kind == AppKind.QUICK }.joinToString { it.label }} and put items in the cart")
@@ -37,7 +42,7 @@ object Persona {
             if (AppKind.FOOD !in kinds) add("order food")
             if (AppKind.RIDE !in kinds) add("book rides or cabs")
             if (AppKind.SHOP !in kinds && AppKind.QUICK !in kinds) add("shop or buy anything")
-            add("book tickets, hotels or tables, send email or messages, log in anywhere")
+            add("book tickets, hotels or tables, send email, log in anywhere or type passwords, OTPs or card numbers")
             addAll(caps.cannot())
         }
         val appRule = if (kinds.isEmpty()) "There is no food, ride, payment or shopping tool. If he asks for one of these, say plainly you can't, nothing was done, and offer what you can do (for example a reminder, or opening a site so he can do it himself)."

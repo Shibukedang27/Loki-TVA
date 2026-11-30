@@ -111,6 +111,12 @@ object Guard {
         Regex("""\bI(?:'ve| have)?\s+(?:just\s+)?(checked|searched|browsed|looked it up|launched|dialed|dialled|read your)\b""", I),
     )
 
+    const val NOT_SENT = "Correction, boss: nothing was sent. I only say sent after I see the message in the chat."
+    private val SENT = Regex("""(?:^\s*sent\b|\bI(?:'ve| have| just)?\s+(?:just\s+)?(?:sent|delivered)\b|\b(?:message|it|text|msg)(?:'s| is| was| has been| got)\s+(?:sent|delivered)\b|\bshows as (?:sent|delivered)\b|\bsuccessfully sent\b|\b(?:message|msg|text|whatsapp)\s+sent\b)""", I)
+
+    /** Says a message went. Only allowed when a send step was read back. */
+    fun claimsSent(text: String) = SENT.containsMatchIn(text)
+
     fun claimsAction(text: String) = CLAIMS.any { it.containsMatchIn(text) } || OPEN_CLAIMS.any { it.containsMatchIn(text) }
     private fun claimsOpen(text: String) = OPEN_CLAIMS.any { it.containsMatchIn(text) }
 
@@ -157,6 +163,7 @@ object Guard {
             if (COMMERCE.containsMatchIn(text) || COMMERCE.containsMatchIn(userText)) return NO_ORDERS
             return if (caps != null && claimsOpen(text)) "I haven't opened or checked anything, boss: nothing ran. " + capsReply(caps, userText).removePrefix("Straight answer, boss: ") else HONEST
         }
+        if (!toolRan && claimsSent(text)) return NOT_SENT
         if (caps != null && contradictsCaps(text, caps)) return capsReply(caps, userText)
         return dropUnsolicited(text, userText)
     }

@@ -148,7 +148,7 @@ class WhatsAppRegressionTest {
     @Test fun capabilityListFollowsPermissions() {
         val off = Persona.chat("Mithilesh", "now", "", caps = Caps(screenControl = false))
         assertTrue(off.contains("open apps on his phone"))
-        assertTrue(off.contains("read his messages or anything inside other apps"))
+        assertTrue(off.contains("read or tap inside other apps on the phone"))
         assertTrue(off.contains("Accessibility is off"))
         assertTrue(off.contains("open_app(app"))
         assertTrue(off.contains("No unsolicited suggestions"))

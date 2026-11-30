@@ -39,4 +39,12 @@ class FakeToolEnv(override var now: LocalDateTime = LocalDateTime.of(2026, 11, 3
         appsOpened += p; return true
     }
     override fun dial(number: String): Boolean { dialed += number; return true }
+    override var browser: BrowserEnv? = null
+    override var mode: Mode = Mode.ASK
+    override var ownerName: String = "Mithilesh"
+    override var ownerNumber: String = ""
+    var contactList: ContactLookup = ContactLookup(false, emptyList())
+    override fun contacts() = contactList
+    val sms = mutableListOf<Pair<String, String>>()
+    override fun openSms(number: String, text: String): Boolean { sms += number to text; return true }
 }

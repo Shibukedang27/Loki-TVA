@@ -20,7 +20,7 @@ data class Caps(
     }
 
     fun cannot(): List<String> = buildList {
-        add("read his messages or anything inside other apps (WhatsApp, Instagram, SMS, Gmail)")
+        add("read or tap inside other apps on the phone (the WhatsApp app, Instagram, SMS, Gmail); WhatsApp goes through WhatsApp Web in Loki Browser instead")
         if (!screenControl) add("tap or type inside other apps (Accessibility is off)")
         add("place a call by itself")
     }
@@ -114,6 +114,7 @@ object Targets {
         }.joinToString(" or ")
         val why = if (caps.screenControl) "Chat can't look inside other apps, and I don't read private chats."
         else "Loki has no Accessibility access, so I can't see inside other apps, and I don't read private chats anyway."
-        return "No, boss, I can't see your ${t.label}. $why" + (if (how.isNotEmpty()) " What I can do is $how so you can check it yourself. Want me to?" else "")
+        val wa = if (t.key == "whatsapp") " I can also message people for you through WhatsApp Web in Loki Browser: say \"send hi to <name> on WhatsApp\"." else ""
+        return "No, boss, I can't see your ${t.label}. $why" + (if (how.isNotEmpty()) " What I can do is $how so you can check it yourself." else "") + wa
     }
 }

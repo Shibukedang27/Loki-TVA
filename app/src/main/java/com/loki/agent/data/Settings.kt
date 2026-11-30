@@ -180,6 +180,11 @@ class Settings(context: Context) {
 
     // ---- personality and chat tools ----
     var smsSarcastic by bool("sms_sarcastic", false)   // fixed SMS lines and SMS model replies get drier
+    /** "ask" (Ask for everything, default) or "bypass" (Bypass permissions: sends messages without asking). */
+    var chatMode: String
+        get() = p.getString("chat_mode", "ask") ?: "ask"
+        set(v) = p.edit().putString("chat_mode", if (v == "bypass") "bypass" else "ask").apply()
+    val bypass: Boolean get() = chatMode == "bypass"
     var chatTools by bool("chat_tools", true)          // chat may set reminders, plan pins and so on
     var chatHaptics by bool("haptics", true)
 

@@ -327,7 +327,7 @@ object Agent {
     fun chatPrompt(ctx: Context, includeSchedule: Boolean): String {
         val s = settings(ctx)
         return Persona.chat(s.ownerName, LocalDateTime.now(zone).withNano(0).toString(), if (includeSchedule) scheduleText(ctx) else "",
-            apps = com.loki.agent.apps.AppId.entries.filter { s.appOn(it) }.toSet(), caps = AndroidToolEnv.caps(ctx))
+            apps = com.loki.agent.apps.AppId.entries.filter { s.appOn(it) }.toSet(), caps = AndroidToolEnv.caps(ctx), mode = if (s.bypass) com.loki.agent.brain.tools.Mode.BYPASS else com.loki.agent.brain.tools.Mode.ASK)
     }
 
     /** Prompt for a bot: its own voice and only its tools. */
@@ -335,7 +335,7 @@ object Agent {
         val s = settings(ctx)
         val tools = com.loki.agent.bots.BotScope.effective(bot)
         return Persona.chat(s.ownerName, LocalDateTime.now(zone).withNano(0).toString(), if (includeSchedule) scheduleText(ctx) else "",
-            apps = com.loki.agent.apps.AppId.entries.filter { s.appOn(it) }.toSet(), tools = tools, caps = AndroidToolEnv.caps(ctx),
+            apps = com.loki.agent.apps.AppId.entries.filter { s.appOn(it) }.toSet(), tools = tools, caps = AndroidToolEnv.caps(ctx), mode = if (s.bypass) com.loki.agent.brain.tools.Mode.BYPASS else com.loki.agent.brain.tools.Mode.ASK,
             voice = bot.persona.takeIf { !bot.main && it.isNotBlank() }?.let { "${bot.name}, one of Loki's bots. $it" },
             extra = com.loki.agent.bots.BotPrompt.handoffSpec(bot, others) +
                 (if (com.loki.agent.bots.BotScope.GAME in tools) "\ngame_session(game: coc/minecraft, minutes)  - asks him to allow screen recording, then plays and records" else ""))

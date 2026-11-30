@@ -2,6 +2,7 @@ package com.loki.agent.ui
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -74,7 +75,14 @@ data class ChatItem(
     val extra: List<Pair<String, Boolean>> = emptyList(),
     val undone: Boolean = false,
     val fresh: Boolean = false,
+    /** Waiting for his yes: shows Send it / Cancel under the line while it's the latest one. */
+    val confirm: String? = null,
+    /** A permission Loki needs to carry on ("contacts"). */
+    val ask: String? = null,
 )
+
+/** Bypass permissions colour. */
+private val Orange = androidx.compose.ui.graphics.Color(0xFFFF8A1F)
 
 /** Chat history lives here so it survives switching tabs (cleared when the app is killed). */
 object ChatHistory {
@@ -122,7 +130,7 @@ fun ChatScreen(modifier: Modifier) {
                     ChatAgent.respond(ctx, ChatHistory.asMessages(), ProviderId.entries.firstOrNull { it.name == provider }, withSchedule)
                 }
             } finally { Glyph.pulse(ctx, false) }
-            items += ChatItem("assistant", turn.reply, turn.tool, turn.note, fresh = true)
+            items += ChatItem("assistant", turn.reply, turn.tool, turn.note, fresh = true, confirm = turn.confirm, ask = turn.ask)
             if (settings.chatHaptics) when {
                 turn.tool?.ok == true -> hx.confirm()
                 turn.tool != null || turn.failed -> hx.reject()
@@ -144,6 +152,15 @@ fun ChatScreen(modifier: Modifier) {
         }
     }
 
+    var mode by remember { mutableStateOf(settings.chatMode) }
+    val askContacts = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        // carry on with what he asked once Contacts is allowed
+        val last = items.lastOrNull { it.role == "user" }?.text
+        if (granted && last != null) send(last) else if (!granted) items += ChatItem("assistant", "No Contacts access, so I can't look up numbers. Give me the number instead, boss.")
+    }
+
     LaunchedEffect(items.size, busy) { if (items.isNotEmpty()) list.animateScrollToItem(items.size - 1 + if (busy) 1 else 0) }
     LaunchedEffect(Unit) { ChatHistory.pending?.let { ChatHistory.pending = null; send(it) } }
 
@@ -161,6 +178,21 @@ fun ChatScreen(modifier: Modifier) {
             }
             HudBtn("clear", kind = HudKind.Ghost) { items.clear(); status = "" }
         }
+        // permission mode: always visible, orange when Bypass is on
+        Row(Modifier.padding(top = 8.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            listOf("ask" to "ASK FOR EVERYTHING", "bypass" to "BYPASS PERMISSIONS").forEach { (k, label) ->
+                val on = mode == k
+                val col = if (k == "bypass") Orange else Hud.Fg
+                Box(
+                    Modifier.padding(end = 8.dp).background(if (on) col else Hud.Panel)
+                        .drawBehind { drawRect(col, style = Stroke(2f)) }
+                        .clickable { mode = k; settings.chatMode = k; hx.confirm() }
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                ) { Text(label, style = Hud.mono.copy(color = if (on) Hud.Black else col, fontSize = 11.sp, letterSpacing = 1.sp)) }
+            }
+        }
+        if (mode == "bypass") HudLabel("bypass: whatsapp messages send without asking. passwords, otps, cards, pay and order buttons stay off-limits.",
+            Modifier.padding(top = 4.dp), color = Orange, size = 10.sp)
         Row(Modifier.padding(vertical = 8.dp).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
             (listOf("" to "AUTO") + settings.providerOrder.map { it.name to it.label.uppercase() }).forEach { (k, label) ->
                 HudChip(provider == k, { provider = k; settings.chatProvider = k }, label = { Text(label) }, modifier = Modifier.padding(end = 6.dp))
@@ -172,7 +204,17 @@ fun ChatScreen(modifier: Modifier) {
             if (items.isEmpty()) item {
                 HudLogLine("> channel open. ask anything, or try \"remind me to call home tomorrow at 7\".", Modifier.padding(top = 12.dp), Hud.Muted)
             }
-            itemsIndexed(items) { i, m -> ChatRow(m) { undo(i) } }
+            itemsIndexed(items) { i, m -> Column {
+                ChatRow(m) { undo(i) }
+                val latest = i == items.lastIndex && !busy
+                if (latest && m.confirm != null) Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    HudBtn("send it", kind = HudKind.Red) { send("yes") }
+                    HudBtn("cancel") { send("no") }
+                }
+                if (latest && m.ask == "contacts") Row(Modifier.padding(top = 6.dp)) {
+                    HudBtn("allow contacts", kind = HudKind.Red) { askContacts.launch(android.Manifest.permission.READ_CONTACTS) }
+                }
+            } }
             if (busy) item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     HudSpinner(14.dp)

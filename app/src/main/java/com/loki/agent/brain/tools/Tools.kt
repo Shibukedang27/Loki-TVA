@@ -33,6 +33,15 @@ interface ToolEnv {
     fun dial(number: String): Boolean = false
     /** What's switched on right now (accessibility, notification access). */
     val caps: Caps get() = Caps()
+    /** Loki Browser (same WebView and logins he uses by hand). Null = not available. */
+    val browser: BrowserEnv? get() = null
+    /** Ask for everything (default) or Bypass permissions. */
+    val mode: Mode get() = Mode.ASK
+    val ownerName: String get() = ""
+    val ownerNumber: String get() = ""
+    fun contacts(): ContactLookup = ContactLookup(false, emptyList())
+    /** Opens the SMS app with [text] typed for [number]. Never sends. */
+    fun openSms(number: String, text: String): Boolean = false
     /** Shopping / food / ride / maps apps. Null = not available (tests, other bots). */
     val apps: com.loki.agent.apps.AppEnv? get() = null
     /** The video editor. Null = not available (tests, SMS). */
@@ -55,6 +64,9 @@ data class ToolResult(
     val image: String? = null,
     val lines: List<String> = emptyList(),                       // result rows shown under the tool log
     val card: com.loki.agent.apps.ConfirmCard? = null,          // prepared cart / ride, he does the last tap
+    val sent: Boolean = false,                                    // a message really went (read back from the page)
+    val pending: Pending? = null,                                 // waiting for his yes
+    val ask: String? = null,                                      // a permission to ask for ("contacts")
 )
 
 /** The only things chat is allowed to do. Anything else gets an honest "can't". */
@@ -79,7 +91,7 @@ object ToolRunner {
     val OPENERS = setOf("open_site", "open_app", "open_url", "web_search")
 
     /** Every tool name there is (base + apps); bots pick a subset of these. */
-    val ALL: List<String> get() = WHITELIST + com.loki.agent.apps.AppTools.NAMES + com.loki.agent.editor.EditorTools.NAMES
+    val ALL: List<String> get() = WHITELIST + Messaging.NAMES + BrowserTools.NAMES + com.loki.agent.apps.AppTools.NAMES + com.loki.agent.editor.EditorTools.NAMES
 
     /** Tool list for the system prompt. Kept short so the offline model's context isn't wasted. */
     val PROMPT_SPEC = """
@@ -104,6 +116,8 @@ object ToolRunner {
     fun run(call: ToolCall, env: ToolEnv): ToolResult {
         if (call.name in com.loki.agent.apps.AppTools.NAMES) return com.loki.agent.apps.AppTools.run(call, env.apps)
         if (call.name in com.loki.agent.editor.EditorTools.NAMES) return com.loki.agent.editor.EditorTools.run(call, env.editor)
+        if (call.name in Messaging.NAMES) return safe { Messaging.run(call, env) }
+        if (call.name in BrowserTools.NAMES) return safe { BrowserTools.run(call, env.browser, env.mode) }
         if (call.name !in WHITELIST) return notAvailable(call.name)
         return try {
             when (call.name) {
@@ -160,6 +174,10 @@ object ToolRunner {
         } catch (e: Exception) {
             ToolResult(false, "FAILED · ${e.javaClass.simpleName}", "That didn't work (${e.javaClass.simpleName}). Nothing was changed.")
         }
+    }
+
+    private fun safe(f: () -> ToolResult): ToolResult = try { f() } catch (e: Exception) {
+        ToolResult(false, "FAILED · ${e.javaClass.simpleName}", "That didn't work (${e.javaClass.simpleName}). Nothing was sent or changed.")
     }
 
     fun undo(u: Undo, env: ToolEnv): ToolResult = when (u) {

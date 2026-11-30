@@ -42,6 +42,15 @@ class BrowserActivity : ComponentActivity() {
             bar.addView(HudViews.button(Button(this)).apply { text = name; setOnClickListener { web.loadUrl(link) } })
         }
         bar.addView(HudViews.button(Button(this)).apply { text = "Dump page"; setOnClickListener { dumpPage() } })
+        // desktop / mobile site; WhatsApp Web always stays desktop so his login keeps working
+        bar.addView(HudViews.button(Button(this)).apply {
+            fun label() { text = if (LiveBrowser.desktop(this@BrowserActivity)) "UA: desktop" else "UA: mobile" }
+            label()
+            setOnClickListener {
+                LiveBrowser.setDesktop(this@BrowserActivity, !LiveBrowser.desktop(this@BrowserActivity)); label()
+                applyUa(web.url ?: ""); web.reload()
+            }
+        })
         bar.addView(HudViews.button(Button(this)).apply {
             text = "Log out all"
             setOnClickListener {
@@ -65,6 +74,7 @@ class BrowserActivity : ComponentActivity() {
 
         web = WebView(this)
         Web.setup(web, desktop = true)
+        LiveBrowser.attach(web)
         web.webChromeClient = object : WebChromeClient() {
             // lets file inputs work when you use the browser by hand
             override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
@@ -87,7 +97,22 @@ class BrowserActivity : ComponentActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() { if (web.canGoBack()) web.goBack() else finish() }
         })
-        web.loadUrl(intent.getStringExtra("url") ?: Web.SITES.values.first())
+        val first = intent.getStringExtra("url") ?: Web.SITES.values.first()
+        applyUa(first)
+        web.loadUrl(first)
+    }
+
+    /** Chat tools bring this screen back with a new url instead of opening a second browser. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        intent.getStringExtra("url")?.let { u -> if (u != web.url) { applyUa(u); web.loadUrl(u) } }
+    }
+
+    private fun applyUa(url: String) {
+        val desktop = LiveBrowser.needsDesktop(url) || LiveBrowser.desktop(this)
+        val ua = if (desktop) Web.desktopUa(this) else android.webkit.WebSettings.getDefaultUserAgent(this)
+        if (web.settings.userAgentString != ua) web.settings.userAgentString = ua
     }
 
     @Deprecated("Deprecated in Java")
@@ -133,6 +158,6 @@ class BrowserActivity : ComponentActivity() {
 
     override fun onResume() { super.onResume(); inUse = true }
     override fun onPause() { super.onPause(); inUse = false; CookieManager.getInstance().flush() }
-    override fun onDestroy() { web.destroy(); super.onDestroy() }
+    override fun onDestroy() { LiveBrowser.detach(web); CookieManager.getInstance().flush(); web.destroy(); super.onDestroy() }
 
 }

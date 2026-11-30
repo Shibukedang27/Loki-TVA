@@ -76,6 +76,21 @@ older `com.loki.app`.
 No analytics, no trackers. The only network calls are to the model and image providers you set
 up, Hugging Face for the model download, and the sites you open in Loki Browser.
 
+## New in 1.6.2: Loki sends WhatsApp messages and drives Loki Browser
+
+In 1.6.1, "send hi message to mithilesh on whatsapp" only opened WhatsApp. Now it does the job, inside Loki Browser, using the WhatsApp Web login you already have there (same WebView storage and cookies, desktop user agent like before, so the login survives the update).
+
+- **Messages:** "send hi message to mithilesh on whatsapp", "open whatsapp on your browser and send hi message to mithilesh", "message rahul hi", "tell mom that I'm on my way", "send test to me on whatsapp" (your own chat). Loki searches the chat in WhatsApp Web, opens it and types the message. If several chats match, it asks which one.
+- **Mode switch in the chat bar:**
+  - *Ask for everything* (default): the message is typed, then Loki asks "Send it, boss?" and presses send only after you say yes (or tap SEND IT).
+  - *Bypass permissions* (orange): Loki presses send by itself.
+  - In both modes Loki reads the last sent bubble back and only says "Sent" when it sees your text there, with its tick status.
+- If WhatsApp Web isn't logged in, Loki shows the login page and waits up to 3 minutes for you to log in, then carries on.
+- **SMS:** "sms mom reached home" opens your SMS app with the text typed (asks for Contacts access the first time). You tap send.
+- **Browser control for any site:** the chat model can use browser_open / browser_read / browser_click / browser_type / browser_press_enter / browser_scroll, step by step (max 8 steps), with every step in the tool log.
+- **Never, in any mode:** typing into password, OTP, PIN or card fields; pressing pay / order / book / buy buttons. In Ask mode, send / post / submit buttons and Enter in a chat wait for your yes.
+- Loki Browser has a "UA: desktop/mobile" button for other sites. WhatsApp Web always stays on desktop.
+
 ## New in 1.6.1: chat opens the right thing
 
 Fixes a real chat from 1.6 where "check WhatsApp in your browser" opened LinkedIn and the offline model then said it couldn't browse.

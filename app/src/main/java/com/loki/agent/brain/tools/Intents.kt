@@ -111,6 +111,7 @@ object Intents {
      * [earlier] = his earlier messages, newest last: "check in your browser" means the thing he just talked about.
      */
     fun route(text: String, earlier: List<String> = emptyList(), caps: Caps = Caps()): Route? {
+        message(text)?.let { return Route.Call(it) }
         val t = tidy(text)
         if (t.isEmpty() || t.length > 140 || Regex("""\b(and then|then|after that)\b""").containsMatchIn(t)) return null
         val target = Targets.find(t)
@@ -196,5 +197,56 @@ object Intents {
         val host = got?.substringBefore('.')?.takeIf { it.length >= 3 }
         if (got != null && got !in ruled && host != null && (t.contains(host) || earlier.any { it.lowercase().contains(host) })) return call
         return ToolCall("open_url", emptyMap())
+    }
+
+    // ---- messages: "send hi message to mithilesh on whatsapp", "tell X that ...", "sms X ..." ----
+
+    private val LEAD = Regex("""^(?:(?:now|ok|okay|hey|hi loki|yo|so|and|also|then|please|pls|plz|mate|bro|boss|loki|just)[\s,]+)*(?:can you |could you |will you |would you |pls |please )?""", RegexOption.IGNORE_CASE)
+    private val TAIL = Regex("""[\s,]*(?:\b(?:mate|bro|boss|please|pls|plz|now|for me|right now|quickly)\b[\s,.!]*)*[.!]*$""", RegexOption.IGNORE_CASE)
+    private val PREFIX = Regex("""^(?:open|go to|use|launch)\s+(?:the\s+)?(?:whatsapp(?:\s+web)?|web\.whatsapp\.com|loki browser|the browser|your browser|browser)(?:\s+(?:on|in|using|via)\s+(?:your|the|loki'?s?|my)?\s*(?:loki\s+)?(?:browser|chrome))?\s*(?:,|and|then|and then)\s+""", RegexOption.IGNORE_CASE)
+    private const val CH = """(?:\s+(?:on|via|in|through|using|over|by)\s+(?:the\s+|my\s+|your\s+)?(whatsapp(?:\s+web)?|wa|sms|text(?: message)?|messages?|loki browser|browser))"""
+    private val M1 = Regex("""^(?:send|drop|shoot|write)\s+(?:a\s+|an\s+)?(?:(whatsapp|wa|sms|text)\s+)?(?:message|msg|text)\s+to\s+(.+?)\s+(?:saying|that says|with|that|:)\s+(.+?)$CH?$""", RegexOption.IGNORE_CASE)
+    private val M2 = Regex("""^(?:send|drop|shoot|write)\s+(?:a\s+|an\s+)?["“']?(.+?)["”']?\s+(?:(?:whatsapp\s+|wa\s+|sms\s+)?(?:message|msg|text)\s+)?to\s+(.+?)$CH?$""", RegexOption.IGNORE_CASE)
+    private val M3 = Regex("""^(whatsapp|message|msg|tell|text|sms|ping)\s+(.+?)$CH?\s+(?:saying\s+|that\s+|:\s*|with\s+)?["“']?(.+?)["”']?$CH?$""", RegexOption.IGNORE_CASE)
+
+    /** A message request, as a whatsapp_message / sms_message call. Null when it isn't one. */
+    fun message(text: String): ToolCall? {
+        var t = text.trim().replace(Regex("\\s+"), " ")
+        t = LEAD.replaceFirst(t, "")
+        t = PREFIX.replaceFirst(t, "")
+        t = TAIL.replace(t, "").trim()
+        if (t.length > 300) return null
+        fun channel(vararg c: String?): String {
+            val all = c.filterNotNull().joinToString(" ").lowercase()
+            return if (Regex("""\b(sms|text|messages?)\b""").containsMatchIn(all) && !all.contains("whatsapp")) "sms_message" else "whatsapp_message"
+        }
+        fun clean(who: String) = who.trim().removePrefix("my ").trim().removeSuffix(" on").trim()
+        M1.find(t)?.let { m ->
+            val texty = if (Regex("""^\S+\s+(?:a\s+|an\s+)?text\b""", RegexOption.IGNORE_CASE).containsMatchIn(t)) "text" else null
+            return ToolCall(channel(m.groupValues[1], m.groupValues[4], texty), linkedMapOf("to" to clean(m.groupValues[2]), "text" to m.groupValues[3].trim()))
+        }
+        M2.find(t)?.let { m ->
+            val body = m.groupValues[1].trim()
+            if (Regex("""^(?:a |an |the )?(?:message|msg|text|it|this|that)$""", RegexOption.IGNORE_CASE).matches(body)) return null
+            val ch = Regex("""\b(whatsapp|sms)\b""", RegexOption.IGNORE_CASE).find(m.value.substring(0, m.value.indexOf(" to ").coerceAtLeast(0)))?.value
+            val who = clean(m.groupValues[2])
+            if (who.split(' ').size > 4) return null
+            // without a channel, "send X to Y" is only a message when it says message/whatsapp
+            if (m.groupValues[3].isEmpty() && ch == null && !Regex("""\b(message|msg)\b""", RegexOption.IGNORE_CASE).containsMatchIn(m.value)) return null
+            return ToolCall(channel(ch, m.groupValues[3]), linkedMapOf("to" to who, "text" to body.replace(Regex("""\s+(?:message|msg|text)$""", RegexOption.IGNORE_CASE), "")))
+        }
+        M3.find(t)?.let { m ->
+            val verb = m.groupValues[1].lowercase()
+            var who = clean(m.groupValues[2]); var body = m.groupValues[4].trim()
+            // "tell mithilesh kodali i'm late": split later, the tool tries the longest name that matches
+            if (who.split(' ').size > 4 || body.isEmpty()) return null
+            // "tell me a joke", "tell us about X" are for Loki, not a message
+            if (verb in setOf("tell", "ping") && who.lowercase() in setOf("me", "us", "him", "her", "them", "you", "loki")) return null
+            if (who.lowercase() in setOf("you", "loki", "him", "her", "them")) return null
+            if (verb in setOf("text", "sms") || channel(m.groupValues[3], m.groupValues[5]) == "sms_message") return ToolCall("sms_message", linkedMapOf("to" to who, "text" to body))
+            if (verb == "message" && m.groupValues[3].isEmpty() && m.groupValues[5].isEmpty() && who.split(' ').size > 2) return null
+            return ToolCall("whatsapp_message", linkedMapOf("to" to who, "text" to body))
+        }
+        return null
     }
 }
