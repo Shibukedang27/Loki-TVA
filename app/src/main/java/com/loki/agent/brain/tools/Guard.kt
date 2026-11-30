@@ -42,7 +42,44 @@ object Guard {
     )
 
     const val HONEST = "I haven't actually done that, boss. I only act through my tools: reminders, your agenda, " +
-        "pins, images, Loki Browser and job updates. Tell me which one you want and I'll run it for real."
+        "pins, images, opening apps and websites, web search and job updates. Tell me which one you want and I'll run it for real."
+
+    /**
+     * Lines that contradict what Loki can really do ([caps]): denying tools it has ("I can't browse",
+     * "I can't make calls" when the dialer tool exists) or claiming things it can't ("I can see your messages").
+     */
+    private val DENIES = Regex("""\b(?:can'?t|cannot|can not|unable to|not able to|no way to|don'?t have (?:the )?(?:ability|capability|access|means) to|do not have (?:the )?(?:ability|capability|access) to|lack the (?:ability|capability) to)\s+(?:\w+\s+){0,4}?""" +
+        """(browse|browser|surf|use the internet|access the internet|go online|access (?:other )?websites|open (?:apps?|links?|websites?|sites?|urls?|whatsapp|the browser)|search the web|make (?:phone )?calls|call (?:anyone|people|someone))\b""", I)
+    private val NO_BROWSER = Regex("""\b(don'?t|do not) have (?:a |any )?(browser|internet access|web access)\b""", I)
+    private val OVERCLAIMS = Regex("""\bI(?:'ll| will| can| could)?\s+(?:also\s+|now\s+|still\s+)?(?:see|read|check|access|view|monitor|go through|look at)\s+(?:all\s+)?(?:of\s+)?(?:your|his|the)\s+(?:\w+\s+){0,2}?(messages|chats|whatsapp|dms|inbox|emails?|texts|sms|conversations|screen|notifications)\b""", I)
+    private val NO_ACCESS = Regex("""\b(?:I|you)\s+(?:can|could)\s*,?\s*(?:however,?\s+)?access (?:other |any )?(?:websites|sites)\b[^.]*\b(?:but|though)\b""", I)
+
+    fun contradictsCaps(text: String, caps: Caps): Boolean =
+        DENIES.containsMatchIn(text) || NO_BROWSER.containsMatchIn(text) || OVERCLAIMS.containsMatchIn(text) || NO_ACCESS.containsMatchIn(text)
+
+    /** The honest version, built from what's switched on. Names the app he asked about when there is one. */
+    fun capsReply(caps: Caps, userText: String = ""): String {
+        val t = Targets.find(userText)
+        val head = if (t != null && t.private) Targets.cantRead(t, caps)
+        else if (t != null) "Straight answer, boss: I can open ${t.label}" + (if (t.packages.isNotEmpty() && t.web != null) " as an app or as ${t.host} in Loki Browser" else "") + ", but I can't see inside it."
+        else "Straight answer, boss:"
+        return "$head " + caps.line().replaceFirstChar { it.uppercase() }
+    }
+
+    /** Offers he didn't ask for ("I can, however, help you plan your Clash of Clans time"). */
+    private val OFFER = Regex("""\b(I can,? however|however,? I can|if you'?d like|if you want,? I can|would you like me to|want me to|I could also|I can also|shall I|how about I|maybe I can)\b""", I)
+    private val TOPICS = Regex("""\b(clash of clans|clash|coc|minecraft|games?|gaming|pins?|pinterest|schedule|agenda|calendar|plan your|time for tomorrow|your day|internships?|jobs?)\b""", I)
+
+    /** Drops sentences that offer something off-topic: a game, his schedule, pins. Keeps the rest. */
+    fun dropUnsolicited(text: String, userText: String): String {
+        val asked = TOPICS.findAll(userText).map { it.value.lowercase() }.toSet()
+        val parts = text.split(Regex("""(?<=[.!?])\s+"""))
+        val kept = parts.filter { p ->
+            val topics = TOPICS.findAll(p).map { it.value.lowercase() }.toSet()
+            !(OFFER.containsMatchIn(p) && topics.isNotEmpty() && topics.none { it in asked })
+        }
+        return if (kept.isEmpty() || kept.size == parts.size) text else kept.joinToString(" ")
+    }
 
     const val NO_ORDERS = "I can't do that, boss. I have no food, ride, payment or shopping tools switched on, so nothing was ordered, " +
         "booked or paid, and there's no confirmation or ETA. I can set a reminder for it, or you can switch on the apps in " +
@@ -64,7 +101,18 @@ object Guard {
             """(pizza|food|burger|biryani|dinner|lunch|breakfast|meal|coffee|groceries|grocery|cab|uber|ola|rapido|taxi|auto|ride|""" +
             """ticket|tickets|flight|train|bus|hotel|room|table|money|rs\.?|₹|rupees|payment|bill|recharge|amazon|flipkart|swiggy|zomato|domino'?s)\b""", I)
 
-    fun claimsAction(text: String) = CLAIMS.any { it.containsMatchIn(text) }
+    /** Claims of opening / checking / searching something in plain text, with no tool behind them. */
+    private val OPEN_CLAIMS = listOf(
+        // "Opening LinkedIn now", "I'm checking it now", "Let me open WhatsApp": only a tool result may say this
+        Regex("""^\W*(?:\w+[,.!]\s+){0,2}(opening|checking|launching|searching|browsing|loading|dialing|dialling|pulling up|looking up)\b""", I),
+        Regex("""\bI(?:'m| am)\s+(?:now\s+|just\s+|currently\s+)?(opening|checking|launching|searching|looking|browsing|loading|calling|dialing|dialling|reading|scanning|accessing|navigating|pulling up)\b""", I),
+        Regex("""\b(opening|checking|launching|loading|calling)\s+(?:up\s+)?(?:\w+\s+){0,3}?(now|for you|right away|right now)\b""", I),
+        Regex("""\b(let me|i'?ll|i will|allow me to)\s+(?:just\s+|quickly\s+)?(open|check|launch|search|browse|look it up|pull up|call|dial|read)\b""", I),
+        Regex("""\bI(?:'ve| have)?\s+(?:just\s+)?(checked|searched|browsed|looked it up|launched|dialed|dialled|read your)\b""", I),
+    )
+
+    fun claimsAction(text: String) = CLAIMS.any { it.containsMatchIn(text) } || OPEN_CLAIMS.any { it.containsMatchIn(text) }
+    private fun claimsOpen(text: String) = OPEN_CLAIMS.any { it.containsMatchIn(text) }
 
     fun inventsPersonalData(text: String) = INVENTED.any { it.containsMatchIn(text) }
 
@@ -102,11 +150,15 @@ object Guard {
      * [confirmed] = the app itself showed a confirmation after HE tapped (ConfirmWatch saw it).
      * Without that, any "ordered / paid / booked" line is replaced, even after a tool ran.
      */
-    fun clean(text: String, toolRan: Boolean, userText: String = "", confirmed: Boolean = false): String {
+    fun clean(text: String, toolRan: Boolean, userText: String = "", confirmed: Boolean = false, caps: Caps? = null): String {
         if (inventsPersonalData(text)) return NO_PERSONAL
         if (!confirmed && claimsFinal(text)) return NOT_FINAL
-        if (toolRan || !claimsAction(text)) return text
-        return if (COMMERCE.containsMatchIn(text) || COMMERCE.containsMatchIn(userText)) NO_ORDERS else HONEST
+        if (!toolRan && claimsAction(text)) {
+            if (COMMERCE.containsMatchIn(text) || COMMERCE.containsMatchIn(userText)) return NO_ORDERS
+            return if (caps != null && claimsOpen(text)) "I haven't opened or checked anything, boss: nothing ran. " + capsReply(caps, userText).removePrefix("Straight answer, boss: ") else HONEST
+        }
+        if (caps != null && contradictsCaps(text, caps)) return capsReply(caps, userText)
+        return dropUnsolicited(text, userText)
     }
 }
 

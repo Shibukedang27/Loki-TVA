@@ -29,4 +29,14 @@ class FakeToolEnv(override var now: LocalDateTime = LocalDateTime.of(2026, 11, 3
     override fun makeImage(prompt: String): Pair<File?, String> { calls += "image"; return imageResult }
     override fun deleteImage(path: String): Boolean { deleted += path; return true }
     override fun openSite(url: String): Boolean { opened += url; return true }
+    /** Packages "installed" on the fake phone. */
+    var installed = mutableSetOf<String>()
+    val appsOpened = mutableListOf<String>()
+    val dialed = mutableListOf<String>()
+    override var caps: Caps = Caps()
+    override fun openApp(packages: List<String>, links: List<String>): Boolean {
+        val p = packages.firstOrNull { it in installed } ?: return false
+        appsOpened += p; return true
+    }
+    override fun dial(number: String): Boolean { dialed += number; return true }
 }

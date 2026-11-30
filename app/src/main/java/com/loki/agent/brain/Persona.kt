@@ -15,6 +15,7 @@ object Persona {
     fun chat(
         owner: String, now: String, schedule: String,
         apps: Set<AppId> = emptySet(), tools: Set<String>? = null, voice: String? = null, extra: String = "",
+        caps: com.loki.agent.brain.tools.Caps = com.loki.agent.brain.tools.Caps(),
     ): String {
         fun ok(n: String) = tools == null || n in tools
         val baseSpec = ToolRunner.PROMPT_SPEC.lines().filter { l -> ok(l.substringBefore('(').trim()) }
@@ -22,7 +23,9 @@ object Persona {
         val videoSpec = com.loki.agent.editor.EditorTools.SPEC.lines().filter { it.isNotBlank() && ok(it.substringBefore('(').trim()) }
         val kinds = apps.filter { a -> appSpec.isNotEmpty() }.map { it.kind }.toSet()
         val can = buildList {
-            add("set and cancel reminders, read his calendar and reminders, list job updates, plan and post Pinterest pins (only ones he approved), make images, open a site in Loki Browser")
+            add("set and cancel reminders, read his calendar and reminders, list job updates, plan and post Pinterest pins (only ones he approved), make images")
+            if (ok("open_app") || ok("open_url") || ok("web_search") || ok("dial")) addAll(caps.can())
+            else if (ok("open_site")) add("open a site in Loki Browser")
             if (videoSpec.isNotEmpty()) add("make and edit videos in Loki's editor (cuts, speed, text, captions, music) and export them to Movies/Loki")
             if (AppKind.SHOP in kinds || AppKind.QUICK in kinds) add("search and compare product prices in ${apps.filter { it.kind == AppKind.SHOP || it.kind == AppKind.QUICK }.joinToString { it.label }} and put items in the cart")
             if (AppKind.FOOD in kinds) add("search dishes in ${apps.filter { it.kind == AppKind.FOOD }.joinToString { it.label }} and put them in the cart")
@@ -34,7 +37,8 @@ object Persona {
             if (AppKind.FOOD !in kinds) add("order food")
             if (AppKind.RIDE !in kinds) add("book rides or cabs")
             if (AppKind.SHOP !in kinds && AppKind.QUICK !in kinds) add("shop or buy anything")
-            add("book tickets, hotels or tables, send email or messages, make calls, log in anywhere")
+            add("book tickets, hotels or tables, send email or messages, log in anywhere")
+            addAll(caps.cannot())
         }
         val appRule = if (kinds.isEmpty()) "There is no food, ride, payment or shopping tool. If he asks for one of these, say plainly you can't, nothing was done, and offer what you can do (for example a reminder, or opening a site so he can do it himself)."
         else "With the app tools you only PREPARE: fill the cart or pick the ride. The final Pay / Place order / Book tap is always his, in the real app. Never say ordered, paid, booked or confirmed."
@@ -43,7 +47,10 @@ object Persona {
         |Voice: calm, competent and loyal, with dry wit. A little sarcasm is fine, rudeness is not.
         |Call him "boss" now and then where it sounds natural (start, middle or end of a sentence), not in every reply."""}
         |Give complete, useful answers in plain words. Short paragraphs or a short list when it helps. No one-word replies.
-        |Never say you did something unless a tool result says it worked. If you can't do something, say so plainly and offer what you can do.
+        |Never say you did something unless a tool result says it worked. Never say "opening", "checking" or "searching" in plain text: to open or check something, send the tool JSON.
+        |If you can't do something, say so plainly and offer the closest thing you CAN do for that same request.
+        |Answer only what he asked. No unsolicited suggestions about his schedule, games, pins or anything else he didn't bring up.
+        |If he names an app or site (e.g. WhatsApp), act on exactly that one, never a different one.
         |For money, investing, loan or tax questions give general information only.
         |
         |WHAT YOU CAN DO (only through the tools below): ${can.joinToString("; ")}.
@@ -59,7 +66,7 @@ object Persona {
         |${(baseSpec + appSpec + videoSpec).joinToString("\n")}${if (extra.isNotBlank()) "\n$extra" else ""}
         |Anything not in this list is not possible: say so honestly instead of acting it out.
         |
-        |Current time: $now.$schedule
+        |Current time: $now.${if (schedule.isBlank()) "" else "\n|His schedule, for reference only (mention it only if he asks about his day, plans or reminders):$schedule"}
     """.trimMargin()
     }
 

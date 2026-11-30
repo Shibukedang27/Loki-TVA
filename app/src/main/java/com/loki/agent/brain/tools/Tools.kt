@@ -25,6 +25,14 @@ interface ToolEnv {
     fun makeImage(prompt: String): Pair<File?, String>
     fun deleteImage(path: String): Boolean
     fun openSite(url: String): Boolean
+    /** Any http(s) page in Loki Browser. */
+    fun openUrl(url: String): Boolean = openSite(url)
+    /** Opens an installed app: first of [packages] that launches, else the first [links] that resolves. */
+    fun openApp(packages: List<String>, links: List<String>): Boolean = false
+    /** Opens the dialer with [number] filled in. Never places the call. */
+    fun dial(number: String): Boolean = false
+    /** What's switched on right now (accessibility, notification access). */
+    val caps: Caps get() = Caps()
     /** Shopping / food / ride / maps apps. Null = not available (tests, other bots). */
     val apps: com.loki.agent.apps.AppEnv? get() = null
     /** The video editor. Null = not available (tests, SMS). */
@@ -64,7 +72,11 @@ object ToolRunner {
     val WHITELIST = listOf(
         "add_reminder", "cancel_reminder", "read_agenda", "list_jobs",
         "plan_pins", "pin_queue", "post_next_pin", "make_image", "open_site",
+        "open_app", "open_url", "web_search", "dial",
     )
+
+    /** Tools that open something; their target is checked against what he actually asked for. */
+    val OPENERS = setOf("open_site", "open_app", "open_url", "web_search")
 
     /** Every tool name there is (base + apps); bots pick a subset of these. */
     val ALL: List<String> get() = WHITELIST + com.loki.agent.apps.AppTools.NAMES + com.loki.agent.editor.EditorTools.NAMES
@@ -79,6 +91,10 @@ object ToolRunner {
         |pin_queue()  - what's waiting for review or approved
         |post_next_pin()  - posts the next APPROVED pin now (daily cap still applies)
         |make_image(prompt)
+        |open_app(app: whatsapp/youtube/instagram/gmail/telegram/spotify/maps/linkedin/..., to: phone number for a WhatsApp chat, optional)  - opens the app on his phone
+        |open_url(url)  - opens any website in Loki Browser, e.g. https://web.whatsapp.com/
+        |web_search(query)  - Google search in Loki Browser
+        |dial(number)  - opens the dialer with the number; he taps Call
         |open_site(site: ${SITES.keys.joinToString("/")})
     """.trimMargin()
 
@@ -124,6 +140,20 @@ object ToolRunner {
                         ?: return ToolResult(false, "NOT ALLOWED · ${call.args["site"]}", "I only open the sites in Loki Browser's list: ${SITES.keys.joinToString(", ")}.")
                     if (env.openSite(SITES.getValue(key))) ToolResult(true, "OK · $key", "Opening ${key.replaceFirstChar { it.uppercase() }} in Loki Browser.")
                     else ToolResult(false, "FAILED · couldn't open", "Couldn't open Loki Browser.")
+                }
+                "open_app" -> openApp(call, env)
+                "open_url" -> openUrl(call, env)
+                "web_search" -> {
+                    val q = (call.args["query"] ?: call.args["q"] ?: call.args["text"])?.trim()?.takeIf { it.length >= 2 }
+                        ?: return ToolResult(false, "BAD ARGS · query", "What should I search for, boss?")
+                    if (env.openUrl(Targets.search(q))) ToolResult(true, "OK · google \"${q.take(40)}\"", "Searching Google for \"$q\" in Loki Browser, boss.", detail = "Google · $q")
+                    else ToolResult(false, "FAILED · couldn't open", "Couldn't open Loki Browser, so nothing was searched.")
+                }
+                "dial" -> {
+                    val n = (call.args["number"] ?: call.args["to"] ?: "").filter { it.isDigit() || it == '+' }
+                    if (n.count { it.isDigit() } !in 3..15) return ToolResult(false, "BAD ARGS · number", "Which number should I put in the dialer, boss?")
+                    if (env.dial(n)) ToolResult(true, "OK · dialer $n", "Dialer's open with $n, boss. Tap Call yourself; I don't place calls.", detail = "Dialer · $n")
+                    else ToolResult(false, "FAILED · no dialer", "Couldn't open the dialer. Nothing was called.")
                 }
                 else -> notAvailable(call.name)
             }
@@ -179,7 +209,40 @@ object ToolRunner {
 
     private fun notAvailable(name: String) = ToolResult(false, "NOT AVAILABLE · $name isn't one of my tools",
         "I can't do that from here, boss, and I'm not going to pretend I did. I can set reminders, read your agenda, " +
-            "handle pins and images, open Loki Browser and list job updates.")
+            "handle pins and images, open apps and websites, search the web and list job updates.")
+
+    private fun openApp(call: ToolCall, env: ToolEnv): ToolResult {
+        val name = call.args["app"] ?: call.args["name"] ?: call.args["package"]
+        val t = Targets.byKey(name)
+            ?: return ToolResult(false, "UNKNOWN APP · ${name ?: "?"}", "I don't know an app called \"${name ?: ""}\", boss. I can open " +
+                Targets.ALL.filter { it.packages.isNotEmpty() }.joinToString(", ") { it.label } + ", or any website.")
+        val to = call.args["to"]?.filter { it.isDigit() }?.takeIf { it.length in 8..15 }
+        val links = if (t.key == "whatsapp" && to != null) listOf("whatsapp://send?phone=$to") else t.deep
+        val privacy = if (t.private) " I can't read what's in it; that part is yours." else ""
+        if (t.packages.isNotEmpty() && env.openApp(t.packages, links))
+            return ToolResult(true, "OK · app ${t.key}", "Opening ${t.label} on your phone, boss.$privacy", detail = "Opened · ${t.label}")
+        val web = if (t.key == "whatsapp" && to != null) "https://web.whatsapp.com/send?phone=$to" else t.web
+        if (web != null && env.openUrl(web))
+            return ToolResult(true, "OK · web ${t.host}", "${t.label} didn't open as an app (not installed?), so I opened ${t.host} in Loki Browser instead.$privacy" +
+                loginHint(t), detail = "Loki Browser · ${t.host}")
+        return ToolResult(false, "FAILED · ${t.key} not installed", "${t.label} isn't installed and has no web version I can open, boss. Nothing was opened.")
+    }
+
+    private fun openUrl(call: ToolCall, env: ToolEnv): ToolResult {
+        val raw = (call.args["url"] ?: call.args["site"] ?: call.args["link"] ?: "").trim()
+        val direct = if (raw.isEmpty()) null else Targets.url(raw) ?: Targets.normalize(raw)
+        val named = if (raw.isEmpty() || direct != null) null else Targets.byKey(raw)
+        val url = direct ?: named?.web
+            ?: return ToolResult(false, "BAD ARGS · url", if (raw.isEmpty()) "Which site should I open, boss? Give me a name or a link." else "\"$raw\" doesn't look like a website, boss. Nothing was opened.")
+        val host = url.substringAfter("://").substringBefore('/')
+        val t = named
+        if (!env.openUrl(url)) return ToolResult(false, "FAILED · couldn't open", "Couldn't open Loki Browser. Nothing was opened.")
+        val tt = t ?: Targets.ALL.firstOrNull { it.host == host }
+        val privacy = if (tt?.private == true) " I can't read what's in it; that part is yours." else ""
+        return ToolResult(true, "OK · $host", "Opening $host in Loki Browser, boss.${tt?.let { loginHint(it) } ?: ""}$privacy", detail = "Loki Browser · $host")
+    }
+
+    private fun loginHint(t: Target) = if (t.key == "whatsapp") " Log in there yourself: on the same phone use \"Link with phone number\" instead of the QR code." else ""
 
     private fun bad(what: String) = ToolResult(false, "BAD ARGS · $what", "I didn't catch the $what properly, so I didn't do anything. Try saying it again?")
 

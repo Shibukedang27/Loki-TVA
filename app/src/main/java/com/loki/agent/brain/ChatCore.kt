@@ -44,6 +44,14 @@ object ChatCore {
         val note = if (FinanceNote.applies(userText)) FinanceNote.NOTE else null
         val apps = env.apps?.let { a -> com.loki.agent.apps.AppId.entries.filter { a.enabled(it) }.toSet() } ?: emptySet()
         Intents.guess(userText, env.now, apps)?.let { return runTool(it, env, null, note, clock, runner) }
+        // "open whatsapp", "check it in your browser", "can you see my whatsapp": decided here, not by the model
+        val earlier = history.filter { it.role == "user" }.map { it.content }.dropLast(1).takeLast(6)
+        val caps = env.caps
+        when (val r = Intents.route(userText, earlier, caps)) {
+            is Intents.Route.Call -> return runTool(r.call, env, null, note, clock, runner)
+            is Intents.Route.Say -> return ChatTurn(r.text, null, note, "rule")
+            null -> {}
+        }
         // food, rides, payments, shopping: no tool exists, so don't even let the model try to act it out
         if (Guard.outOfScope(userText, apps.map { it.kind }.toSet())) return ChatTurn(
             Guard.NO_ORDERS,
@@ -58,8 +66,9 @@ object ChatCore {
         )
         val ok = r as LlmResult.Ok
         val call = ToolParser.parse(ok.text)
-        if (call != null) return runTool(call, env, ok.endpoint, note, clock, runner)
-        val text = Guard.clean(ok.text.trim(), toolRan = false, userText = userText)
+        // the model's open/search must point at what he asked for (never LinkedIn when he said WhatsApp)
+        if (call != null) return runTool(Intents.checkOpen(call, userText, earlier), env, ok.endpoint, note, clock, runner)
+        val text = Guard.clean(ok.text.trim(), toolRan = false, userText = userText, caps = caps)
         return ChatTurn(text, null, note, ok.endpoint)
     }
 

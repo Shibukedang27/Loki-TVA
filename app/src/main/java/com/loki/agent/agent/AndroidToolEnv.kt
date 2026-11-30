@@ -20,6 +20,15 @@ import java.util.Locale
 
 /** The real tool actions. Blocking, call from a background thread. */
 class AndroidToolEnv(private val ctx: Context) : ToolEnv {
+    companion object {
+        /** What he has granted right now; the prompt and the reply checker both use this. */
+        fun caps(ctx: Context) = com.loki.agent.brain.tools.Caps(
+            screenControl = com.loki.agent.apps.LokiAccess.instance != null || com.loki.agent.voice.HandsFreeAccess.instance != null,
+            notifications = try { com.loki.agent.jobs.NotifWatcher.enabled(ctx) } catch (e: Exception) { false },
+        )
+    }
+    override val caps: com.loki.agent.brain.tools.Caps get() = caps(ctx)
+
     private val zone = ZoneId.systemDefault()
     override val now: LocalDateTime get() = LocalDateTime.now(zone)
     override val apps: com.loki.agent.apps.AppEnv by lazy { com.loki.agent.apps.AndroidAppEnv(ctx) }
@@ -101,6 +110,34 @@ class AndroidToolEnv(private val ctx: Context) : ToolEnv {
         val f = File(path)
         return f.parentFile?.canonicalPath == ImageGen.dir(ctx).canonicalPath && f.delete()
     }
+
+    override fun openUrl(url: String): Boolean {
+        val u = com.loki.agent.brain.tools.Targets.normalize(url) ?: return false
+        Agent.log(ctx).add("tool", "Chat opened $u in Loki Browser")
+        return openSite(u)
+    }
+
+    override fun openApp(packages: List<String>, links: List<String>): Boolean {
+        val pm = ctx.packageManager
+        for (p in packages) {
+            val i = try { pm.getLaunchIntentForPackage(p) } catch (e: Exception) { null } ?: continue
+            if (links.isNotEmpty() && links.first().contains("phone=")) break // a chat link opens the right screen
+            if (start(i)) { Agent.log(ctx).add("tool", "Chat opened app $p"); return true }
+        }
+        for (l in links) {
+            val i = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(l))
+            packages.firstOrNull { p -> try { pm.getLaunchIntentForPackage(p) != null } catch (e: Exception) { false } }?.let { i.setPackage(it) }
+            if (start(i)) { Agent.log(ctx).add("tool", "Chat opened link $l"); return true }
+        }
+        return false
+    }
+
+    override fun dial(number: String): Boolean =
+        start(Intent(Intent.ACTION_DIAL, android.net.Uri.parse("tel:" + android.net.Uri.encode(number))))
+
+    private fun start(i: Intent): Boolean = try {
+        ctx.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true
+    } catch (e: Exception) { false }
 
     override fun openSite(url: String): Boolean = try {
         ctx.startActivity(Intent(ctx, BrowserActivity::class.java).putExtra("url", url).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true

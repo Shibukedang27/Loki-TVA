@@ -76,6 +76,17 @@ older `com.loki.app`.
 No analytics, no trackers. The only network calls are to the model and image providers you set
 up, Hugging Face for the model download, and the sites you open in Loki Browser.
 
+## New in 1.6.1: chat opens the right thing
+
+Fixes a real chat from 1.6 where "check WhatsApp in your browser" opened LinkedIn and the offline model then said it couldn't browse.
+
+- New chat tools: `open_app` (WhatsApp, YouTube, Instagram, Gmail, Telegram, Spotify, Maps and more, with a WhatsApp chat link for a number), `open_url` (any website in Loki Browser, e.g. web.whatsapp.com), `web_search` (Google in Loki Browser) and `dial` (fills the dialer, you tap Call).
+- "open X", "check X in your browser", "search ...", "call 98765 43210" and "can you see my X" are handled by rules before the model, so a small model can't pick the wrong app. "Check in your browser" uses the app you just talked about. "not linkedin" is respected.
+- If the model still picks a different app or site than the one you named, Loki opens the one you named.
+- Reply checker: plain-text "opening / checking / searching ..." with no tool behind it is replaced, and so are replies that contradict what Loki can do (saying it can't browse or open the dialer, or saying it can read your messages).
+- What Loki says it can and can't do now follows what you granted. Without Accessibility it says plainly: it can open apps and links, it can't see inside other apps. It never reads private chats.
+- No more off-topic offers (games, schedule, pins) unless you brought them up. The schedule is only reference for the model.
+
 ## New in 1.6: keeps working in the background
 
 Loki now keeps going when it's closed, the screen is off or it's swiped from recents:
