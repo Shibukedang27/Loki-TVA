@@ -89,6 +89,8 @@ class AgentFlowTest {
     }
 
     @Test fun reminderFiresThenOkStopsIt() = runBlocking {
+        // the morning brief would fire too when this runs after 07:00 (CI runs in UTC)
+        Agent.settings(app).briefEnabled = false
         Agent.reminders(app).add(System.currentTimeMillis() - 1_000, "Call Ravi")
         Agent.tick(app)
         val (to, text) = lastSms()!!
