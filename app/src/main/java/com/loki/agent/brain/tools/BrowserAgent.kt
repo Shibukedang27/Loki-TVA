@@ -45,6 +45,7 @@ object BrowserAgent {
         var sent = false
         var fails = 0
         var lastRead = ""
+        var triedLogin = false
     }
 
     const val SYSTEM = """You control Loki Browser, a real Chrome browser where his logins are kept, to finish his goal.
@@ -59,11 +60,14 @@ Reply with ONE JSON object and nothing else. Actions:
 {"action":"navigate","url":"https://..."}
 {"action":"back"}
 {"action":"read","index":N}   (index optional: whole page)
+{"action":"fill_profile"}   (fills the owner's name, email, phone, username into the empty sign-up/login fields on this page)
+{"action":"fill_login"}   (fills the owner's SAVED login for exactly this site, if they saved one; you never see or type passwords)
 {"action":"done","success":true,"answer":"what you did or found, quoting the page"}
 Boxes marked SEARCH-BOX are for finding things (a contact, a product); the words of a message go in the MESSAGE-BOX,
 which usually appears only after you open the chat. Never repeat an action that didn't work; do something different.
 Rules: only use indexes from the list. Never type into SECRET fields (passwords, OTPs, PINs, cards). Never press pay, buy, order or book.
-If the page needs him (his login, an OTP, a captcha), reply {"action":"ask_user","why":"login"} (or "otp" / "captcha"): Loki pings him,
+On a login page try fill_login first, then click the sign-in button. If there's no saved login, or the page needs an OTP, a captcha or card details,
+reply {"action":"ask_user","why":"login"} (or "otp" / "captcha"): Loki pings him,
 waits while he does it, then you carry on. If an action did nothing, try another way
 (a different element, Enter, scroll, wait). Say done as soon as the goal is met."""
 
@@ -156,6 +160,8 @@ waits while he does it, then you carry on. If an action did nothing, try another
         "back", "go_back" -> "back"
         "ask_user", "ask_human", "need_user", "handoff", "take_over", "ask" -> "ask_user"
         "read", "read_text", "extract", "extract_content", "get_text" -> "read"
+        "fill_profile", "autofill", "fill_details", "fill_form" -> "fill_profile"
+        "fill_login", "login", "sign_in", "fill_password", "autofill_login" -> "fill_login"
         "done", "finish", "answer", "complete", "stop" -> "done"
         else -> null
     }
@@ -246,6 +252,14 @@ waits while he does it, then you carry on. If an action did nothing, try another
             }
             if (act.name == "ask_user") {
                 val kind = act.answer?.lowercase()?.let { w -> listOf("captcha", "otp", "qr").firstOrNull { w.contains(it) } } ?: "login"
+                // a login they saved for exactly this site: fill it instead of pinging them
+                if (kind == "login" && !st.triedLogin && com.loki.agent.web.LoginVault.forUrl(b.url()) != null) {
+                    st.triedLogin = true
+                    val o = fillLogin(b)
+                    st.history += "step ${st.step}: fill_login → ${o.note}"
+                    line(b, st, "fill_login ${if (o.ok) "✓" else "✕"} ${o.note.take(50)}")
+                    if (o.ok) continue
+                }
                 val ok = handOff(b, st, kind, snap.url, handoffWaitMs, untilMoved = true)
                 st.history += "step ${st.step}: ask_user($kind) → " + if (ok) "he did it; carry on" else "he didn't"
                 if (!ok && lastSkipped) return Result(false, "Okay, you skipped that, so I stopped there. Nothing was done.", st.steps, login = true)
@@ -341,10 +355,36 @@ waits while he does it, then you carry on. If an action did nothing, try another
 
     private fun chatty(url: String) = Regex("""whatsapp|telegram|messenger|instagram\.com/direct|linkedin\.com/messaging|mail\.google|outlook|x\.com|twitter|discord|slack""").containsMatchIn(url)
 
+    /** The owner's own details into empty sign-up/login fields. Never passwords, OTPs or cards (agent.js skips those). */
+    fun fillProfile(b: BrowserEnv): Out.Done {
+        val p = com.loki.agent.profile.Boss.p
+        if (p.isEmpty && p.username.isBlank()) return Out.Done(false, "the owner hasn't filled in their profile (CONFIG > Profile), so there's nothing to fill")
+        val j = JSONObject().put("name", p.name).put("first", p.firstName).put("last", p.lastName).put("email", p.email).put("phone", p.phone).put("username", p.username)
+        val r = try { JSONObject(b.js(PageJs.call("return __lk.fillProfile(" + j + ")")) ?: "{}") } catch (e: Exception) { JSONObject() }
+        val f = r.optJSONArray("filled")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
+        return if (f.isEmpty()) Out.Done(false, "no empty name/email/phone/username fields here") else Out.Done(true, "filled " + f.joinToString(", "))
+    }
+
+    /**
+     * A saved login, only on exactly its own site (registrable domain, https), checked here on the real URL and
+     * again inside the page. Nothing the page says can change where it goes. The password never reaches the model or the log.
+     */
+    fun fillLogin(b: BrowserEnv): Out.Done {
+        val url = b.url()
+        val site = com.loki.agent.web.Domains.registrable(com.loki.agent.web.Domains.host(url)) ?: return Out.Done(false, "this page has no proper web address")
+        val l = com.loki.agent.web.LoginVault.forUrl(url) ?: return Out.Done(false, "no saved login for $site (or it isn't https); use ask_user with why=login")
+        val r = try { JSONObject(b.js(PageJs.call("return __lk.fillLogin(${PageJs.q(site)},${PageJs.q(l.username)},${PageJs.q(l.password)})")) ?: "{}") } catch (e: Exception) { JSONObject() }
+        if (r.optString("why") == "domain") return Out.Done(false, "the page isn't on $site any more, so I didn't fill anything")
+        if (!r.optBoolean("ok")) return Out.Done(false, "couldn't find the login fields on $site")
+        return Out.Done(true, "filled the saved login for $site (" + listOfNotNull("username".takeIf { r.optBoolean("user") }, "password".takeIf { r.optBoolean("pass") }).joinToString(" + ") + "); now press the sign-in button")
+    }
+
     private fun act(a: Action, snap: Snap, b: BrowserEnv, mode: Mode, st: State, think: (List<ChatMsg>) -> String?, maxSteps: Int): Out {
         val el = a.index?.let { i -> snap.els.firstOrNull { it.i == i } }
         fun needEl(): Out.Done? = if (a.index == null) Out.Done(false, "no index given") else if (el == null) Out.Done(false, "there's no element [${a.index}] on this page") else null
         return when (a.name) {
+            "fill_profile" -> fillProfile(b)
+            "fill_login" -> fillLogin(b)
             "click" -> {
                 needEl()?.let { return it }
                 el!!

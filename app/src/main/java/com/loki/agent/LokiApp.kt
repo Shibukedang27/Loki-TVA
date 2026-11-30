@@ -13,5 +13,7 @@ class LokiApp : Application() {
         AgentService.createChannel(this)
         com.loki.agent.agent.Background.schedule(this)
         vault = VaultRepository(this)
+        com.loki.agent.profile.Profiles.load(this)
+        com.loki.agent.web.LoginVault.init(this)
     }
 }

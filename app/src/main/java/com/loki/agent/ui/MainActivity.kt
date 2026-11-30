@@ -65,6 +65,17 @@ fun startTab(extra: String?): Pair<Tab, String> {
 
 @Composable
 fun LokiRoot(activity: FragmentActivity, start: Tab = Tab.Home, startPage: String = "", startBot: String? = null) {
+    val appCtx = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    // first run, and once after upgrading to 1.7.3: the Boss profile before anything else
+    var onboard by rememberSaveable { mutableStateOf(!com.loki.agent.profile.Profiles.seen(appCtx)) }
+    if (onboard) {
+        Box(Modifier.fillMaxSize().background(Hud.Black)) {
+            ProfileScreen(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(), firstRun = true) {
+                com.loki.agent.profile.Profiles.markSeen(appCtx); onboard = false
+            }
+        }
+        return
+    }
     var tab by rememberSaveable { mutableStateOf(start) }
     var page by rememberSaveable { mutableStateOf(startPage) }
     val openPage: (String) -> Unit = { page = it; tab = Tab.Config }

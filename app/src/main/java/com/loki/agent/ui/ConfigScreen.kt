@@ -26,6 +26,7 @@ import com.loki.agent.ui.hud.HudLabel
 import com.loki.agent.ui.hud.HudPage
 
 val CONFIG_PAGES = listOf(
+    "Profile" to "About you: name, what Loki calls you, email, phone, contacts' nicknames, never-do list",
     "Settings" to "Owner number, reminders, model chain and keys, pins, Glyph",
     "Setup" to "Permissions and first-run checks",
     "Bots" to "Your bots: tools, schedules, caps, audit log",
@@ -54,6 +55,7 @@ fun ConfigScreen(modifier: Modifier, activity: FragmentActivity, page: String, b
             }
             val m = Modifier.weight(1f)
             when (page) {
+                "Profile" -> ProfileScreen(m) { open("") }
                 "Settings" -> SettingsScreen(m) { open(it) }
                 "Setup" -> SetupScreen(m, openSettings = { open("Settings") }, openPage = { open(it) })
                 "Bots" -> BotsScreen(m, botArg)

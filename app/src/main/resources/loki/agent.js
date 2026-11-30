@@ -115,6 +115,57 @@ if (!window.__lk) window.__lk = (function () {
     var d = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e), 'value');
     if (d && d.set) d.set.call(e, v); else e.value = v;
   }
+  function put(e, v) {
+    try { e.focus({ preventScroll: true }); } catch (x) { }
+    setValue(e, v);
+    e.dispatchEvent(new Event('input', { bubbles: true }));
+    e.dispatchEvent(new Event('change', { bubbles: true }));
+    try { e.blur(); } catch (x) { }
+  }
+  function fieldWords(e) {
+    var lab = '';
+    if (e.id) { var l = document.querySelector('label[for="' + e.id.replace(/"/g, '') + '"]'); if (l) lab = l.innerText; }
+    if (!lab && e.closest('label')) lab = e.closest('label').innerText;
+    return [e.getAttribute('autocomplete'), e.name, e.id, e.getAttribute('placeholder'), e.getAttribute('aria-label'), e.type, lab].join(' ').toLowerCase();
+  }
+  /* Profile autofill for sign-up / login forms: name, email, phone, username. Never passwords, OTPs, cards.
+     Only empty, visible fields in this page; returns what was filled. */
+  function fillProfile(p) {
+    var done = [];
+    var ins = [].slice.call(document.querySelectorAll('input,textarea')).filter(function (e) {
+      var t = (e.type || 'text').toLowerCase();
+      return vis(e) && !e.disabled && !e.readOnly && !secret(e) && ['text', 'email', 'tel', 'search', 'url', ''].indexOf(t) >= 0 && t !== 'search' && !e.value;
+    });
+    ins.forEach(function (e) {
+      var w = fieldWords(e), v = '', k = '';
+      if (/search/.test(w)) return;
+      if (/given-name|first.?name|fname|\bfirst\b/.test(w)) { v = p.first; k = 'first name'; }
+      else if (/family-name|last.?name|lname|surname|\blast\b/.test(w)) { v = p.last; k = 'last name'; }
+      else if (/e-?mail/.test(w) || (e.type || '') === 'email') { v = p.email; k = 'email'; }
+      else if (/\btel\b|phone|mobile|contact number/.test(w) || (e.type || '') === 'tel') { v = p.phone; k = 'phone'; }
+      else if (/user.?name|login|handle|user id|userid/.test(w)) { v = p.username || p.email; k = 'username'; }
+      else if (/\bname\b|full.?name|your name/.test(w)) { v = p.name; k = 'name'; }
+      if (v && done.indexOf(k) < 0) { put(e, v); done.push(k); }
+    });
+    return JSON.stringify({ ok: done.length > 0, filled: done });
+  }
+  /* Saved-login autofill. [dom] is the registrable domain Loki checked in Kotlin; checked again here against the
+     real location, so nothing on the page can point it elsewhere. Top document only; https only. */
+  function fillLogin(dom, user, pass) {
+    var h = location.hostname.toLowerCase();
+    if (location.protocol !== 'https:' || !(h === dom || h.slice(-(dom.length + 1)) === '.' + dom)) return JSON.stringify({ ok: false, why: 'domain' });
+    var pw = [].slice.call(document.querySelectorAll('input[type=password]')).filter(vis)[0];
+    var form = pw ? (pw.form || pw.closest('form') || document) : document;
+    var cands = [].slice.call(form.querySelectorAll('input')).filter(function (e) {
+      var t = (e.type || 'text').toLowerCase(); return vis(e) && ['text', 'email', 'tel', ''].indexOf(t) >= 0 && !/search/.test(fieldWords(e));
+    });
+    var u = cands.filter(function (e) { return /user|email|login|phone|mobile|account|id/.test(fieldWords(e)); })[0] || cands[0];
+    var r = { ok: false, user: false, pass: false };
+    if (u && user) { put(u, user); r.user = true; }
+    if (pw && pass) { put(pw, pass); r.pass = true; }
+    r.ok = r.user || r.pass;
+    return JSON.stringify(r);
+  }
   /* caret at the very end of a contenteditable, like a tap after the last letter */
   function caretEnd(e) {
     var r = document.createRange(), n = e;
@@ -252,6 +303,6 @@ if (!window.__lk) window.__lk = (function () {
     return location.href + '|' + document.querySelectorAll('*').length + '|' + ((document.body && document.body.innerText) || '').length + '|' + (a ? a.tagName + (a.getAttribute(IDX) || '') : '');
   }
   return { vis: vis, label: label, secret: secret, snap: snap, el: el, point: point, fire: fire, click: click, type: type, clear: clear,
-    key: key, scroll: scroll, read: read, fp: fingerprint, prep: prep, wipe: wipe, insert: insert, blocker: blocker,
+    key: key, fillProfile: fillProfile, fillLogin: fillLogin, scroll: scroll, read: read, fp: fingerprint, prep: prep, wipe: wipe, insert: insert, blocker: blocker,
     value: function (i) { var e = pick(i); return e ? valueOf(e) : null; } };
 })();

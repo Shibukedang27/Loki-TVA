@@ -199,7 +199,7 @@ fun VaultScreen(modifier: Modifier, activity: FragmentActivity) {
 
     editing?.let { e ->
         EditDialog(e, onDismiss = { editing = null }, onDelete = {
-            repo.delete(e.id); Agent.log(ctx).add("vault", "Deleted entry ${e.title}"); editing = null; version++
+            com.loki.agent.web.LoginVault.set(e.id, "", "", "", false); repo.delete(e.id); Agent.log(ctx).add("vault", "Deleted entry ${e.title}"); editing = null; version++
         }) { updated ->
             repo.upsert(updated); Agent.log(ctx).add("vault", "Saved entry ${updated.title}"); editing = null; version++
         }
@@ -253,6 +253,7 @@ private fun EditDialog(e: VaultEntry, onDismiss: () -> Unit, onDelete: () -> Uni
     var pass by remember { mutableStateOf(e.password) }
     var url by remember { mutableStateOf(e.url) }
     var notes by remember { mutableStateOf(e.notes) }
+    var fill by remember { mutableStateOf(com.loki.agent.web.LoginVault.allowed(e.id)) }
     var length by remember { mutableStateOf("20") }
     var symbols by remember { mutableStateOf(true) }
     AlertDialog(
@@ -274,11 +275,19 @@ private fun EditDialog(e: VaultEntry, onDismiss: () -> Unit, onDelete: () -> Uni
                 }
                 OutlinedTextField(url, { url = it }, label = { Text("Website") }, singleLine = true)
                 OutlinedTextField(notes, { notes = it }, label = { Text("Notes") })
+                val site = com.loki.agent.web.Domains.registrable(com.loki.agent.web.Domains.host(url))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(fill && site != null, { fill = it }, enabled = site != null)
+                    Text(if (site != null) "Loki may fill this login on $site (https, exactly that site)" else "Add the website to let Loki fill this login",
+                        style = MaterialTheme.typography.bodySmall)
+                }
             }
         },
         confirmButton = {
             HudTextButton(enabled = title.isNotBlank(), onClick = {
-                onSave(e.copy(title = title.trim(), username = user.trim(), password = pass, url = url.trim(), notes = notes))
+                val saved = e.copy(title = title.trim(), username = user.trim(), password = pass, url = url.trim(), notes = notes)
+                com.loki.agent.web.LoginVault.set(saved.id, saved.url, saved.username, saved.password, fill)
+                onSave(saved)
             }) { Text("Save") }
         },
         dismissButton = {

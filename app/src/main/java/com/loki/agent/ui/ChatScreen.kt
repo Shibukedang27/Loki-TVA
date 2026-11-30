@@ -192,7 +192,7 @@ fun ChatScreen(modifier: Modifier) {
                 ) { Text(label, style = Hud.mono.copy(color = if (on) Hud.Black else col, fontSize = 11.sp, letterSpacing = 1.sp)) }
             }
         }
-        if (mode == "bypass") HudLabel("bypass: loki sends whatsapp messages and presses send/post in loki browser without asking. passwords, otps, cards, pay and order buttons stay off-limits.",
+        if (mode == "bypass") HudLabel("bypass: loki sends whatsapp messages, presses send/post and fills your profile details and saved logins (only on the exact site you saved them for) in loki browser without asking. otps, captchas, card details go to you (take over / i'm done / skip); pay and order buttons stay off-limits.",
             Modifier.padding(top = 4.dp), color = Orange, size = 10.sp)
         Row(Modifier.padding(vertical = 8.dp).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
             (listOf("" to "AUTO") + settings.providerOrder.map { it.name to it.label.uppercase() }).forEach { (k, label) ->
