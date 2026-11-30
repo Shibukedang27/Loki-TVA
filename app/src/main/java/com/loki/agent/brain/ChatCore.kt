@@ -134,6 +134,8 @@ object ChatCore {
                     ToolLog("> confirm(no=\"${p.question.take(50)}\")", true, "CANCELLED · nothing sent", null, null, clock()), note, "rule")
             }
         }
+        // "gmail" after "which site?": finishes the earlier request instead of starting over
+        Recover.complete(userText, clock())?.let { return runTool(it, env, null, note, clock, runner) }
         Intents.guess(userText, env.now)?.let { return runTool(it, env, null, note, clock, runner) }
         // "redo the task", "try again", "do it in background": the last task again, not a new chat
         if (Intents.message(userText) == null && LastTask.isRedo(userText)) return redo(userText, env, note, clock, runner)
@@ -169,8 +171,17 @@ object ChatCore {
                 return ChatTurn("That message already went earlier, so I didn't send it again. Want me to send it once more?", null, note, ok.endpoint, confirm = p.question)
             }
         }
-        if (call != null) return runTool(Intents.checkOpen(if (call.name == "show_browser") ToolCall("show_browser", emptyMap()) else call, userText, earlier),
-            env, ok.endpoint, note, clock, runner)
+        if (call != null) {
+            val c0 = Intents.checkOpen(if (call.name == "show_browser") ToolCall("show_browser", emptyMap()) else call, userText, earlier)
+            // missing args: fill them from what he said before running; retry once on BAD ARGS; then keep the request
+            val c = Recover.fill(call, userText, earlier) ?: c0
+            var res = runner(c)
+            var ran = c
+            if (Recover.isBadArgs(res.status)) Recover.fill(c, userText, earlier)?.takeIf { it != c }?.let { ran = it; res = runner(it) }
+            if (Recover.isBadArgs(res.status)) Recover.remember(userText, ran, clock()) else Recover.clear()
+            LastTask.remember(ran, res)
+            return finish(ran, res, ok.endpoint, note, clock)
+        }
         val text = Guard.clean(ok.text.trim(), toolRan = false, userText = userText, caps = caps)
         return ChatTurn(text, null, note, ok.endpoint)
     }

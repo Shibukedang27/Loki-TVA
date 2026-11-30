@@ -172,6 +172,7 @@ fun HomeScreen(modifier: Modifier, openChat: () -> Unit, openPins: () -> Unit, o
                 ChatHistory.pending = input.trim(); input = ""; openChat()
             }
         }
+        ActiveBotsCard()
         HudLabel("event log")
         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
             val lines = d?.log ?: emptyList()

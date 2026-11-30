@@ -48,7 +48,7 @@ object Targets {
         Target("instagram", "Instagram", listOf("instagram", "insta", "ig"), listOf("com.instagram.android"), emptyList(), "https://www.instagram.com/", private = true),
         Target("linkedin", "LinkedIn", listOf("linkedin", "linked in"), listOf("com.linkedin.android"), emptyList(), "https://www.linkedin.com/"),
         Target("pinterest", "Pinterest", listOf("pinterest"), listOf("com.pinterest"), emptyList(), "https://www.pinterest.com/"),
-        Target("gmail", "Gmail", listOf("gmail", "email", "emails", "mail", "inbox"), listOf("com.google.android.gm"), emptyList(), "https://mail.google.com/", private = true),
+        Target("gmail", "Gmail", listOf("gmail", "email", "emails", "e-mail", "e-mails", "mail", "mails", "inbox", "g mail"), listOf("com.google.android.gm"), emptyList(), "https://mail.google.com/", private = true),
         Target("telegram", "Telegram", listOf("telegram"), listOf("org.telegram.messenger"), emptyList(), "https://web.telegram.org/", private = true),
         Target("messages", "Messages", listOf("sms", "text messages", "messages app"), listOf("com.google.android.apps.messaging", "com.nothing.messaging"), emptyList(), null, private = true),
         Target("spotify", "Spotify", listOf("spotify"), listOf("com.spotify.music"), emptyList(), "https://open.spotify.com/"),

@@ -174,6 +174,8 @@ waits while he does it, then you carry on. If an action did nothing, try another
         Intents.message(goal)?.takeIf { it.name == "whatsapp_message" }?.let { return Messaging.run(it, env) }
         val b = env.browser ?: return ToolResult(false, "NOT AVAILABLE · browser", "Loki Browser isn't available here, so I did nothing.")
         val think = env.think ?: return ToolResult(false, "NOT AVAILABLE · model", "No model is loaded to drive the browser, boss. Nothing was done.")
+        // start on the site he named (gmail -> mail.google.com) when the call says where
+        call.args["url"]?.let { Targets.normalize(it) }?.let { try { env.openUrl(it) } catch (e: Exception) { false } }
         return toTool(run(goal, b, env.mode, think), b, env.mode, think)
     }
 

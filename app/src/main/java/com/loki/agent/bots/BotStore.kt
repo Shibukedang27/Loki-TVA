@@ -128,7 +128,7 @@ class BotStore(private val dir: File, private val clock: () -> Long = System::cu
     @Synchronized
     fun remember(id: String, note: String) {
         val n = note.trim().take(300); if (n.isEmpty()) return
-        val all = (memory(id).filter { it != n } + n).takeLast(50)
+        val all = (memory(id).filter { !it.equals(n, true) } + n).takeLast(com.loki.agent.brain.ChatMemory.MAX_FACTS)
         File(botDir(id), "memory.json").writeText(JSONArray(all).toString())
     }
 

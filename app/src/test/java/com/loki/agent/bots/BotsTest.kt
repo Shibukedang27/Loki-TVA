@@ -68,8 +68,8 @@ class BotsTest {
         store.appendHistory(a.id, ChatMsg("user", "q"), ChatMsg("assistant", "a"))
         assertEquals(2, store.history(a.id).size)
         assertTrue(store.history(Bot.MAIN_ID).isEmpty())
-        repeat(60) { store.remember(a.id, "n$it") }
-        assertEquals(50, store.memory(a.id).size)
+        repeat(250) { store.remember(a.id, "n$it") }
+        assertEquals(com.loki.agent.brain.ChatMemory.MAX_FACTS, store.memory(a.id).size)
     }
 
     @Test fun toolScope() {

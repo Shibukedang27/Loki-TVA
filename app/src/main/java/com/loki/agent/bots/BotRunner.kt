@@ -59,9 +59,13 @@ class BotRunner(
     /** [history] = the conversation to send (defaults to the bot's own saved chat plus this message). */
     fun respond(bot: Bot, userText: String, depth: Int = 0, saveHistory: Boolean = true, history: List<ChatMsg>? = null): ChatTurn {
         val history = history ?: (store.history(bot.id) + ChatMsg("user", userText))
-        val memory = store.memory(bot.id)
-        val system = systemFor(bot) + if (memory.isEmpty()) "" else "\nNotes you kept: " + memory.joinToString(" | ")
-        val turn = ChatCore.respond(userText, history.takeLast(16), system, env, llmFor(bot), clock) { call -> tool(bot, call, depth) }
+        // memory: durable facts he mentions are kept on the phone; the relevant ones, a summary of older
+        // turns and any unfinished request go with the last 20 turns to whichever model answers
+        if (saveHistory) com.loki.agent.brain.ChatMemory.extract(userText).forEach { store.remember(bot.id, it) }
+        val facts = com.loki.agent.brain.ChatMemory.recall(store.memory(bot.id), userText)
+        val summary = com.loki.agent.brain.ChatMemory.summarize(com.loki.agent.brain.ChatMemory.older(history))
+        val system = systemFor(bot) + com.loki.agent.brain.ChatMemory.block(summary, facts, com.loki.agent.brain.Recover.pending(clock()))
+        val turn = ChatCore.respond(userText, com.loki.agent.brain.ChatMemory.window(history), system, env, llmFor(bot), clock) { call -> tool(bot, call, depth) }
         if (saveHistory) store.appendHistory(bot.id, ChatMsg("user", userText), ChatMsg("assistant", turn.reply))
         return turn
     }

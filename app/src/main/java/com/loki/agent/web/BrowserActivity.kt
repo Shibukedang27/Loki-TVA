@@ -128,7 +128,7 @@ class BrowserActivity : ComponentActivity() {
 
     private fun applyUa(url: String) {
         val desktop = LiveBrowser.needsDesktop(url) || LiveBrowser.desktop(this)
-        val ua = if (desktop) Web.desktopUa(this) else android.webkit.WebSettings.getDefaultUserAgent(this)
+        val ua = if (desktop) Web.desktopUa(this) else Web.mobileUa(this)
         if (web.settings.userAgentString != ua) web.settings.userAgentString = ua
     }
 

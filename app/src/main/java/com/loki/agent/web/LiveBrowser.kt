@@ -27,7 +27,7 @@ object LiveBrowser {
 
     /** Picks the user agent for [url] and loads it. Main thread. */
     fun load(ctx: Context, w: WebView, url: String) {
-        val ua = if (needsDesktop(url) || desktop(ctx)) Web.desktopUa(ctx) else android.webkit.WebSettings.getDefaultUserAgent(ctx)
+        val ua = if (needsDesktop(url) || desktop(ctx)) Web.desktopUa(ctx) else Web.mobileUa(ctx)
         if (w.settings.userAgentString != ua) w.settings.userAgentString = ua
         w.loadUrl(url)
     }
