@@ -15,7 +15,7 @@ import com.loki.agent.flow.FlowParser
 import com.loki.agent.images.ImageGen
 import com.loki.agent.ui.MainActivity
 import com.loki.agent.web.BrowserActivity
-import com.loki.agent.web.FlowActivity
+import com.loki.agent.web.FlowJobs
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -141,7 +141,6 @@ object Pins {
 
     // ---- posting ----
 
-    @Volatile private var overlayWarned = false
 
     /** Called from tick: plans the day once after 07:00 and starts the next due approved pin. */
     fun tick(ctx: Context) {
@@ -172,25 +171,19 @@ object Pins {
             if (PinPlanner.postedOn(all, PinPlanner.dayOf(now, zone), zone) >= s.pinsPerDay) return "Daily cap of ${s.pinsPerDay} reached"
             x
         } else PinPlanner.due(all, now, zone, s.pinsPerDay) ?: return "Nothing due"
-        if (BrowserActivity.inUse || FlowActivity.running) return "Browser busy, will try later"
-        if (!android.provider.Settings.canDrawOverlays(ctx)) {
-            if (!overlayWarned) Agent.log(ctx).add("pins", "Can't post: turn on 'Display over other apps' for Loki")
-            overlayWarned = true
-            return "Needs 'Display over other apps'"
-        }
+        if (BrowserActivity.inUse || FlowJobs.running) return "Browser busy, will try later"
         val job = try { jobJson(ctx, pin) } catch (e: Exception) {
             q.update(pin.id) { it.copy(status = PinStatus.FAILED, error = "bad flow: ${e.message}") }
             return "Flow file problem: ${e.message}"
         }
-        File(ctx.filesDir, FlowActivity.JOB_FILE).writeText(job)
+        File(ctx.filesDir, FlowJobs.JOB_FILE).writeText(job)
         q.update(pin.id) { it.copy(status = PinStatus.POSTING, postedAt = now) }
-        return try {
-            ctx.startActivity(Intent(ctx, FlowActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            Agent.log(ctx).add("pins", "Posting '${pin.title}'")
+        return if (FlowJobs.start(ctx)) {
+            Agent.log(ctx).add("pins", "Posting '${pin.title}' in the background")
             "Posting '${pin.title}'"
-        } catch (e: Exception) {
-            q.update(pin.id) { it.copy(status = PinStatus.FAILED, error = "couldn't open the job screen") }
-            "Couldn't open the job screen"
+        } else {
+            q.update(pin.id) { it.copy(status = PinStatus.FAILED, error = "couldn't start the background job") }
+            "Couldn't start the background job"
         }
     }
 
@@ -206,7 +199,7 @@ object Pins {
         return JSONObject().put("id", "pin:${pin.id}").put("label", "Pin: ${pin.title.take(40)}").put("steps", steps).put("vars", vars).toString()
     }
 
-    /** FlowActivity calls this when a pin job ends. */
+    /** FlowJobs calls this when a pin job ends. */
     fun onJobResult(ctx: Context, jobId: String, ok: Boolean, error: String) {
         val id = jobId.removePrefix("pin:")
         val q = queue(ctx)

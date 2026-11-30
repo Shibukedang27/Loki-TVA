@@ -24,8 +24,9 @@ interface ToolEnv {
     fun postApprovedPin(): Pair<String?, String>
     fun makeImage(prompt: String): Pair<File?, String>
     fun deleteImage(path: String): Boolean
+    /** Loads [url] in Loki's hidden browser (never shown on his screen). */
     fun openSite(url: String): Boolean
-    /** Any http(s) page in Loki Browser. */
+    /** Any http(s) page in Loki's hidden browser. */
     fun openUrl(url: String): Boolean = openSite(url)
     /** What Loki can do (browser-only since 1.7). */
     val caps: Caps get() = Caps()
@@ -60,6 +61,8 @@ data class ToolResult(
     val sent: Boolean = false,                                    // a message really went (read back from the page)
     val pending: Pending? = null,                                 // waiting for his yes
     val ask: String? = null,                                      // a permission to ask for ("contacts")
+    val showBrowser: Boolean = false,                             // an "Open browser" button on the card (he decides)
+    val openBrowser: Boolean = false,                             // he asked to see the browser: open it now
 )
 
 /** The only things chat is allowed to do. Anything else gets an honest "can't". */
@@ -112,6 +115,10 @@ object ToolRunner {
         if (call.name in Messaging.NAMES) return safe { Messaging.run(call, env) }
         if (call.name in BrowserAgent.NAMES) return safe { BrowserAgent.tool(call, env) }
         if (call.name in RETIRED) return retired(call, env)
+        // only his own words ("open your browser") open the screen; a model asking just gets the button
+        if (call.name == "show_browser") return if (call.args["by"] == "him")
+            ToolResult(true, "OK · opened for you", "Here's my browser, boss. Close it when you're done; I keep working in it hidden.", openBrowser = true)
+            else ToolResult(true, "OK · button", "Tap Open browser if you want to look, boss.", showBrowser = true)
         if (call.name !in WHITELIST) return notAvailable(call.name)
         return try {
             when (call.name) {
@@ -146,15 +153,20 @@ object ToolRunner {
                 "open_site" -> {
                     val key = call.args["site"]?.lowercase()?.let { s -> SITES.keys.firstOrNull { s.contains(it) } }
                         ?: return ToolResult(false, "NOT ALLOWED · ${call.args["site"]}", "I only open the sites in Loki Browser's list: ${SITES.keys.joinToString(", ")}.")
-                    if (env.openSite(SITES.getValue(key))) ToolResult(true, "OK · $key", "Opening ${key.replaceFirstChar { it.uppercase() }} in Loki Browser.")
-                    else ToolResult(false, "FAILED · couldn't open", "Couldn't open Loki Browser.")
+                    if (env.openSite(SITES.getValue(key))) ToolResult(true, "OK · $key", "Loaded ${key.replaceFirstChar { it.uppercase() }} in my browser in the background. Tap Open browser if you want to look.", showBrowser = true)
+                    else ToolResult(false, "FAILED · couldn't open", "My browser couldn't load it.")
                 }
                 "open_url" -> openUrl(call, env)
                 "web_search" -> {
                     val q = (call.args["query"] ?: call.args["q"] ?: call.args["text"])?.trim()?.takeIf { it.length >= 2 }
                         ?: return ToolResult(false, "BAD ARGS · query", "What should I search for, boss?")
-                    if (env.openUrl(Targets.search(q))) ToolResult(true, "OK · google \"${q.take(40)}\"", "Searching Google for \"$q\" in Loki Browser, boss.", detail = "Google · $q")
-                    else ToolResult(false, "FAILED · couldn't open", "Couldn't open Loki Browser, so nothing was searched.")
+                    if (!env.openUrl(Targets.search(q))) ToolResult(false, "FAILED · couldn't open", "My browser couldn't load Google, so nothing was searched.")
+                    else {
+                        val top = topResults(env.browser)
+                        if (top.isEmpty()) ToolResult(true, "OK · google \"${q.take(40)}\"", "Searched Google for \"$q\" in my browser in the background. Tap Open browser to see the results.", detail = "Google · $q", showBrowser = true)
+                        else ToolResult(true, "OK · google \"${q.take(40)}\" · ${top.size} results", "Top results for \"$q\":\n" + top.mapIndexed { i, r -> "${i + 1}. $r" }.joinToString("\n"),
+                            detail = "Google · $q", lines = top, showBrowser = true)
+                    }
                 }
                 else -> notAvailable(call.name)
             }
@@ -230,9 +242,9 @@ object ToolRunner {
         val to = call.args["to"]?.filter { it.isDigit() }?.takeIf { it.length in 8..15 }
         val web = if (t?.key == "whatsapp" && to != null) "https://web.whatsapp.com/send?phone=$to" else t?.web
             ?: return ToolResult(false, "NOT AVAILABLE · ${name}", "I can't open phone apps any more, boss; I only work in Loki Browser, and \"$name\" has no website I know.")
-        if (!env.openUrl(web)) return ToolResult(false, "FAILED · couldn't open", "Couldn't open Loki Browser. Nothing was opened.")
+        if (!env.openUrl(web)) return ToolResult(false, "FAILED · couldn't open", "My browser couldn't load it. Nothing was opened.")
         val host = web.substringAfter("://").substringBefore('/')
-        return ToolResult(true, "OK · web $host", "Opening $host in Loki Browser, boss (I don't open phone apps).${t?.let { loginHint(it) } ?: ""}", detail = "Loki Browser · $host")
+        return ToolResult(true, "OK · web $host", "Loaded $host in my browser in the background, boss (I don't open phone apps). Tell me what to do there, or tap Open browser to look.${t?.let { loginHint(it) } ?: ""}", detail = "Loki Browser · $host", showBrowser = true)
     }
 
     private fun openUrl(call: ToolCall, env: ToolEnv): ToolResult {
@@ -243,12 +255,19 @@ object ToolRunner {
             ?: return ToolResult(false, "BAD ARGS · url", if (raw.isEmpty()) "Which site should I open, boss? Give me a name or a link." else "\"$raw\" doesn't look like a website, boss. Nothing was opened.")
         val host = url.substringAfter("://").substringBefore('/')
         val t = named
-        if (!env.openUrl(url)) return ToolResult(false, "FAILED · couldn't open", "Couldn't open Loki Browser. Nothing was opened.")
+        if (!env.openUrl(url)) return ToolResult(false, "FAILED · couldn't open", "My browser couldn't load it. Nothing was opened.")
         val tt = t ?: Targets.ALL.firstOrNull { it.host == host }
-        return ToolResult(true, "OK · $host", "Opening $host in Loki Browser, boss.${tt?.let { loginHint(it) } ?: ""}", detail = "Loki Browser · $host")
+        return ToolResult(true, "OK · $host", "Loaded $host in my browser in the background, boss. Tell me what to do there, or tap Open browser to look.${tt?.let { loginHint(it) } ?: ""}", detail = "Loki Browser · $host", showBrowser = true)
     }
 
-    private fun loginHint(t: Target) = if (t.key == "whatsapp") " If it asks you to log in, do it once yourself (on the same phone use \"Link with phone number\"); after that I can work in it." else ""
+    private fun loginHint(t: Target) = if (t.key == "whatsapp") " If it isn't logged in yet, tap Open browser and log in once (on this phone use \"Link with phone number\"); after that I work in it by myself." else ""
+
+    /** The first Google result titles, read from the hidden page. */
+    private fun topResults(b: BrowserEnv?): List<String> {
+        b ?: return emptyList()
+        val raw = b.js("JSON.stringify([].slice.call(document.querySelectorAll('#search a h3, a h3')).map(function(h){return (h.innerText||'').trim()}).filter(function(x){return x}).slice(0,5))", 5_000) ?: return emptyList()
+        return try { org.json.JSONArray(raw).let { a -> (0 until a.length()).map { a.getString(it) }.distinct() } } catch (e: Exception) { emptyList() }
+    }
 
     private fun bad(what: String) = ToolResult(false, "BAD ARGS · $what", "I didn't catch the $what properly, so I didn't do anything. Try saying it again?")
 

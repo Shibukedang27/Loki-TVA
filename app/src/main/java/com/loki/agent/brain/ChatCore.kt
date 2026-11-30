@@ -9,6 +9,51 @@ import com.loki.agent.brain.tools.ToolParser
 import com.loki.agent.brain.tools.ToolRunner
 import com.loki.agent.brain.tools.Undo
 
+/**
+ * The last task he gave (a tool call and how it ended), so "redo the task" / "try again" / "do it in
+ * background" re-runs it instead of starting a new chat. [store] keeps it across app restarts.
+ */
+object LastTask {
+    data class Entry(val call: ToolCall, val ok: Boolean, val sent: Boolean, val status: String)
+    interface Store { fun save(json: String?); fun load(): String? }
+    @Volatile var store: Store? = null
+    @Volatile private var mem: Entry? = null
+    /** Tools that count as a task worth redoing (not reminders or lookups). */
+    val TASKS = setOf("whatsapp_message", "browser_task", "web_search", "open_url", "open_site")
+    val SENDS = setOf("whatsapp_message")
+    private val REDO = Regex("""\b(?:re-?do|retry|re-?try|try (?:it |that |this )?again|do (?:it|that|this) again|one more time|run it again|repeat (?:it|that|the task))\b|\b(?:do|run|try|send) (?:it|that|this|the task)\s+(?:in (?:the )?background|in your browser|yourself|by yourself|silently)\b|^\W*(?:just\s+)?(?:do it\s+)?in (?:the )?background\W*$""", RegexOption.IGNORE_CASE)
+    val BACKGROUND = Regex("""\b(background|don'?t open|dont open|do not open|don'?t show|without opening)\b""", RegexOption.IGNORE_CASE)
+
+    fun isRedo(text: String): Boolean {
+        val t = text.trim()
+        return t.length <= 160 && REDO.containsMatchIn(t)
+    }
+
+    fun remember(call: ToolCall, res: com.loki.agent.brain.tools.ToolResult) {
+        if (call.name !in TASKS) return
+        val e = Entry(call, res.ok, res.sent, res.status)
+        mem = e
+        try {
+            store?.save(org.json.JSONObject().put("name", call.name).put("args", org.json.JSONObject(call.args as Map<*, *>))
+                .put("ok", e.ok).put("sent", e.sent).put("status", e.status).toString())
+        } catch (x: Exception) { }
+    }
+
+    fun get(): Entry? {
+        mem?.let { return it }
+        return try {
+            val o = org.json.JSONObject(store?.load() ?: return null)
+            val a = o.getJSONObject("args")
+            Entry(ToolCall(o.getString("name"), a.keys().asSequence().associateWith { a.getString(it) }), o.optBoolean("ok"), o.optBoolean("sent"), o.optString("status"))
+                .also { mem = it }
+        } catch (x: Exception) { null }
+    }
+
+    fun clear() { mem = null; try { store?.save(null) } catch (x: Exception) { } }
+    /** Forgets the in-memory copy only (what an app restart does); [get] reads the store again. */
+    fun reload() { mem = null }
+}
+
 /** A tool that ran (or was refused) during a chat turn. Shown as "> call" + "✓ OK ..." lines. */
 data class ToolLog(
     val call: String,
@@ -20,6 +65,8 @@ data class ToolLog(
     val image: String? = null,
     val lines: List<String> = emptyList(),
     val card: com.loki.agent.apps.ConfirmCard? = null,
+    /** "Open browser" button: he can look at Loki's hidden browser if he wants. */
+    val showBrowser: Boolean = false,
 )
 
 data class ChatTurn(
@@ -28,6 +75,8 @@ data class ChatTurn(
     val confirm: String? = null,
     /** A permission to ask for ("contacts"). */
     val ask: String? = null,
+    /** He asked to see the browser ("open your browser"): the screen opens it. Never set by a task. */
+    val openBrowser: Boolean = false,
 )
 
 /**
@@ -72,6 +121,8 @@ object ChatCore {
             }
         }
         Intents.guess(userText, env.now)?.let { return runTool(it, env, null, note, clock, runner) }
+        // "redo the task", "try again", "do it in background": the last task again, not a new chat
+        if (Intents.message(userText) == null && LastTask.isRedo(userText)) return redo(userText, env, note, clock, runner)
         // "open whatsapp", "check it in your browser", "can you see my whatsapp": decided here, not by the model
         val earlier = history.filter { it.role == "user" }.map { it.content }.dropLast(1).takeLast(6)
         val caps = env.caps
@@ -95,7 +146,9 @@ object ChatCore {
         val ok = r as LlmResult.Ok
         val call = ToolParser.parse(ok.text)
         // the model's open/search must point at what he asked for (never LinkedIn when he said WhatsApp)
-        if (call != null) return runTool(Intents.checkOpen(call, userText, earlier), env, ok.endpoint, note, clock, runner)
+        // the model can't put the browser on his screen; only his own words can (see Intents.route)
+        if (call != null) return runTool(Intents.checkOpen(if (call.name == "show_browser") ToolCall("show_browser", emptyMap()) else call, userText, earlier),
+            env, ok.endpoint, note, clock, runner)
         val text = Guard.clean(ok.text.trim(), toolRan = false, userText = userText, caps = caps)
         return ChatTurn(text, null, note, ok.endpoint)
     }
@@ -103,11 +156,29 @@ object ChatCore {
     fun runTool(
         call: ToolCall, env: ToolEnv, via: String?, note: String?, clock: () -> Long = System::currentTimeMillis,
         runner: (ToolCall) -> com.loki.agent.brain.tools.ToolResult = { ToolRunner.run(it, env) },
-    ): ChatTurn = finish(call, runner(call), via, note, clock)
+    ): ChatTurn {
+        val res = runner(call)
+        LastTask.remember(call, res)
+        return finish(call, res, via, note, clock)
+    }
+
+    private fun redo(userText: String, env: ToolEnv, note: String?, clock: () -> Long,
+                     runner: (ToolCall) -> com.loki.agent.brain.tools.ToolResult): ChatTurn {
+        val last = LastTask.get() ?: return ChatTurn("There's nothing to redo yet, boss. Tell me the task and I'll do it in my browser in the background.", null, note, "rule")
+        val bg = if (LastTask.BACKGROUND.containsMatchIn(userText)) "Everything already runs in my hidden browser in the background now; nothing opens on your screen. " else ""
+        if (last.sent || last.status.startsWith("QUEUED") || (last.ok && last.call.name in LastTask.SENDS)) {
+            // it already went: sending again needs his yes, in any mode
+            val p = com.loki.agent.brain.tools.Pending("Do it again: ${last.call.pretty().take(80)}?") { runner(last.call).also { LastTask.remember(last.call, it) } }
+            pending = p to clock()
+            return ChatTurn("${bg}That one already went through (${last.status}). Do it again anyway?", null, note, "rule", confirm = p.question)
+        }
+        val turn = runTool(last.call, env, null, note, clock, runner)
+        return if (bg.isEmpty()) turn else turn.copy(reply = bg + turn.reply)
+    }
 
     /** Turns a tool result into the chat line; remembers a pending yes; never lets "sent" through unless it was. */
     fun finish(call: ToolCall, res: com.loki.agent.brain.tools.ToolResult, via: String?, note: String?, clock: () -> Long): ChatTurn {
-        val log = ToolLog(call.pretty(), res.ok, res.status, res.detail, res.undo, clock(), res.image, res.lines, res.card)
+        val log = ToolLog(call.pretty(), res.ok, res.status, res.detail, res.undo, clock(), res.image, res.lines, res.card, res.showBrowser || res.openBrowser)
         if (res.pending != null) pending = res.pending to clock()
         // belt and braces: no tool reply may claim an order, payment or booking, or a send that didn't happen
         val reply = when {
@@ -115,6 +186,6 @@ object ChatCore {
             !res.sent && Guard.claimsSent(res.reply) -> Guard.NOT_SENT
             else -> res.reply
         }
-        return ChatTurn(reply, log, note, via ?: "tool", confirm = res.pending?.question, ask = res.ask)
+        return ChatTurn(reply, log, note, via ?: "tool", confirm = res.pending?.question, ask = res.ask, openBrowser = res.openBrowser && call.args["by"] == "him")
     }
 }

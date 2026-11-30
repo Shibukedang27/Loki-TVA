@@ -100,27 +100,85 @@ if (!window.__lk) window.__lk = (function () {
     if (e.isContentEditable) { var r = document.createRange(); r.selectNodeContents(e); var s = getSelection(); s.removeAllRanges(); s.addRange(r); }
     else if (e.select) e.select();
   }
-  /* Real typing. contenteditable editors (WhatsApp's Lexical, Draft, ProseMirror) ignore value sets,
-     so text goes in through execCommand('insertText') / beforeinput like a keyboard would. */
+  function pick(i) { return i && typeof i === 'object' ? i : el(i); }
+  function setValue(e, v) {
+    var d = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e), 'value');
+    if (d && d.set) d.set.call(e, v); else e.value = v;
+  }
+  /* caret at the very end of a contenteditable, like a tap after the last letter */
+  function caretEnd(e) {
+    var r = document.createRange(), n = e;
+    while (n.lastChild && n.lastChild.nodeType === 1 && n.lastChild.tagName !== 'BR') n = n.lastChild;
+    if (n.lastChild && n.lastChild.nodeType === 3) r.setStart(n.lastChild, n.lastChild.length);
+    else r.setStart(n, n.lastChild && n.lastChild.tagName === 'BR' ? n.childNodes.length - 1 : n.childNodes.length);
+    r.collapse(true); var s = getSelection(); s.removeAllRanges(); s.addRange(r);
+  }
+  /* Typing, in small steps the app checks between (editors like Lexical apply input a tick later, so a
+     check in the same call sees nothing and a "fallback" would type the text twice or three times).
+     prep: click + focus, caret at the end. wipe('select') then wipe('delete'): empty it.
+     insert(how): exec = execCommand insertText; beforeinput = a keyboard-like InputEvent (inputs: value
+     setter + input event); paste = a synthetic paste carrying a DataTransfer. */
+  function prep(i) {
+    var e = pick(i); if (!e) return JSON.stringify({ ok: false, why: 'gone' });
+    if (secret(e)) return JSON.stringify({ ok: false, why: 'secret' });
+    var p = point(e); fire(e, p.cx, p.cy); e.focus();
+    if (e.isContentEditable) caretEnd(e); else if (e.setSelectionRange) try { e.setSelectionRange(e.value.length, e.value.length); } catch (x) { }
+    var a = document.activeElement;
+    return JSON.stringify({ ok: true, x: p.x, y: p.y, value: valueOf(e), focused: a === e || e.contains(a) });
+  }
+  function wipe(i, phase) {
+    var e = pick(i); if (!e) return null;
+    if (secret(e)) return null;
+    e.focus();
+    if (phase === 'select') { selectAll(e); return valueOf(e); }
+    if (!valueOf(e)) return '';
+    if (e.isContentEditable) {
+      e.dispatchEvent(new InputEvent('beforeinput', { inputType: 'deleteContentBackward', bubbles: true, cancelable: true, composed: true }));
+      if (valueOf(e)) { selectAll(e); document.execCommand('delete', false, null); }
+    } else { setValue(e, ''); e.dispatchEvent(new Event('input', { bubbles: true })); }
+    return valueOf(e);
+  }
+  function insert(i, how, s) {
+    var e = pick(i); if (!e) return JSON.stringify({ ok: false, why: 'gone' });
+    if (secret(e)) return JSON.stringify({ ok: false, why: 'secret' });
+    e.focus();
+    if (e.isContentEditable) caretEnd(e);
+    var ok = true;
+    try {
+      if (how === 'exec') ok = document.execCommand('insertText', false, s);
+      else if (how === 'beforeinput') {
+        if (e.isContentEditable) {
+          var go = e.dispatchEvent(new InputEvent('beforeinput', { inputType: 'insertText', data: s, bubbles: true, cancelable: true, composed: true }));
+          if (go) e.dispatchEvent(new InputEvent('input', { inputType: 'insertText', data: s, bubbles: true, composed: true }));
+        } else {
+          setValue(e, (e.value || '') + s);
+          e.dispatchEvent(new InputEvent('input', { inputType: 'insertText', data: s, bubbles: true }));
+          e.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+      } else if (how === 'paste') {
+        var dt = new DataTransfer(); dt.setData('text/plain', s);
+        var g = e.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true, composed: true }));
+        if (g && !e.isContentEditable) { setValue(e, (e.value || '') + s); e.dispatchEvent(new Event('input', { bubbles: true })); }
+      } else return JSON.stringify({ ok: false, why: 'how' });
+    } catch (x) { return JSON.stringify({ ok: false, why: String(x).slice(0, 80) }); }
+    return JSON.stringify({ ok: ok });
+  }
+  /* One-call typing (kept for simple fields). contenteditable: execCommand only, no same-call fallbacks;
+     the caller checks a moment later and moves on to the next way if it didn't take. */
   function type(i, s, clear) {
-    var e = typeof i === 'object' ? i : el(i); if (!e) return JSON.stringify({ ok: false, why: 'gone' });
+    var e = pick(i); if (!e) return JSON.stringify({ ok: false, why: 'gone' });
     if (secret(e)) return JSON.stringify({ ok: false, why: 'secret' });
     var p = point(e); fire(e, p.cx, p.cy); e.focus();
     if (clear !== false) {
       selectAll(e);
       if (e.isContentEditable) { document.execCommand('delete', false, null); }
-      else { var d0 = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e), 'value'); if (d0 && d0.set) d0.set.call(e, ''); e.dispatchEvent(new Event('input', { bubbles: true })); }
+      else { setValue(e, ''); e.dispatchEvent(new Event('input', { bubbles: true })); }
     }
     if (e.isContentEditable) {
       var ok = document.execCommand('insertText', false, s);
-      if (!ok || valueOf(e).indexOf(clean(s)) < 0) {
-        e.dispatchEvent(new InputEvent('beforeinput', { inputType: 'insertText', data: s, bubbles: true, cancelable: true }));
-        if (valueOf(e).indexOf(clean(s)) < 0) e.dispatchEvent(new InputEvent('input', { inputType: 'insertText', data: s, bubbles: true }));
-      }
+      if (!ok) e.dispatchEvent(new InputEvent('beforeinput', { inputType: 'insertText', data: s, bubbles: true, cancelable: true }));
     } else {
-      var d = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e), 'value');
-      var v = (clear === false ? e.value : '') + s;
-      if (d && d.set) d.set.call(e, v); else e.value = v;
+      setValue(e, (clear === false ? e.value : '') + s);
       e.dispatchEvent(new InputEvent('input', { inputType: 'insertText', data: s, bubbles: true }));
       e.dispatchEvent(new Event('change', { bubbles: true }));
     }
@@ -165,10 +223,25 @@ if (!window.__lk) window.__lk = (function () {
     }
     return JSON.stringify({ ok: true, text: out.join('\n').slice(0, 6000) });
   }
+  /* Something only he can do on this page: 'qr' (scan / link a device), 'captcha', 'otp', 'login' (a password
+     box), or '' when Loki can carry on. Loki never types into these; it pings him instead. */
+  function blocker() {
+    var t = clean((document.body && document.body.innerText) || '').toLowerCase();
+    var any = function (sel) { try { return [].slice.call(document.querySelectorAll(sel)).some(vis); } catch (x) { return false; } };
+    if (any('canvas[aria-label*="Scan"],canvas[aria-label*="QR"],[data-ref] canvas') || /scan (the qr code|to log in)|link with phone number|log in with phone number/.test(t)) return 'qr';
+    if (any('iframe[src*="recaptcha"],iframe[src*="hcaptcha"],iframe[src*="challenges.cloudflare.com"],iframe[title*="captcha" i],.g-recaptcha,.h-captcha,#captcha,[name="captcha"]') ||
+      /verify (that )?you are (a )?human|i'm not a robot|complete the captcha|enter the characters you see/.test(t)) return 'captcha';
+    var inputs = [].slice.call(document.querySelectorAll('input,[contenteditable=true]')).filter(vis);
+    if (inputs.some(function (e) { var a = [e.getAttribute('autocomplete'), e.name, e.id, e.getAttribute('placeholder'), e.getAttribute('aria-label')].join(' ').toLowerCase();
+      return /one-time-code|\botp\b|verification code|passcode/.test(a); })) return 'otp';
+    if (inputs.some(function (e) { return (e.type || '').toLowerCase() === 'password'; })) return 'login';
+    return '';
+  }
   function fingerprint() {
     var a = document.activeElement;
     return location.href + '|' + document.querySelectorAll('*').length + '|' + ((document.body && document.body.innerText) || '').length + '|' + (a ? a.tagName + (a.getAttribute(IDX) || '') : '');
   }
   return { vis: vis, label: label, secret: secret, snap: snap, el: el, point: point, fire: fire, click: click, type: type, clear: clear,
-    key: key, scroll: scroll, read: read, fp: fingerprint, value: function (i) { var e = el(i); return e ? valueOf(e) : null; } };
+    key: key, scroll: scroll, read: read, fp: fingerprint, prep: prep, wipe: wipe, insert: insert, blocker: blocker,
+    value: function (i) { var e = pick(i); return e ? valueOf(e) : null; } };
 })();

@@ -96,7 +96,7 @@ class MessagingRegressionTest {
         assertFalse(r.ok)
         val o = ToolRunner.run(ToolCall("open_app", mapOf("app" to "whatsapp")), env)
         assertTrue(o.ok); assertEquals(listOf("https://web.whatsapp.com/"), env.opened)
-        assertTrue(o.reply, o.reply.contains("Loki Browser"))
+        assertTrue(o.reply, o.reply.contains("my browser in the background"))
     }
 
     @Test fun contactMatching() {

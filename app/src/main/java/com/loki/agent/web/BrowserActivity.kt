@@ -18,18 +18,23 @@ import androidx.activity.ComponentActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.loki.agent.agent.Agent
-import androidx.lifecycle.lifecycleScope
-import kotlinx.coroutines.launch
 
 /**
- * Loki Browser. Log in to each site once here (cookies are kept, Loki never sees the
- * passwords), check what got posted, and "Dump page" saves the page's buttons and fields to
- * Download/Loki so a broken flow can be fixed. Background jobs wait while this screen is open.
+ * Loki Browser, the screen. Only ever opened by him (from Loki, the "Open browser" button, or the
+ * "Loki needs you" notification); tasks never start it. It shows Loki's hidden browser itself, the
+ * same live page, so he can look, log in or solve a captcha, and Loki carries on in it when he closes
+ * this. Log in to each site once here (cookies are kept, Loki never sees the passwords); "Dump page"
+ * saves the page's buttons and fields to Download/Loki so a broken flow can be fixed.
  */
 class BrowserActivity : ComponentActivity() {
-    companion object { @Volatile var inUse = false }
+    companion object {
+        @Volatile var inUse = false
+        /** Set on every intent that opens this screen; it's always him. */
+        const val FROM_USER = "from_user"
+    }
 
     private lateinit var web: WebView
+    private var tab: HiddenTab? = null
     private var fileCallback: ValueCallback<Array<Uri>>? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -41,7 +46,7 @@ class BrowserActivity : ComponentActivity() {
 
         val bar = LinearLayout(this)
         for ((name, link) in Web.SITES) {
-            bar.addView(HudViews.button(Button(this)).apply { text = name; setOnClickListener { web.loadUrl(link) } })
+            bar.addView(HudViews.button(Button(this)).apply { text = name; setOnClickListener { LiveBrowser.load(this@BrowserActivity, web, link) } })
         }
         bar.addView(HudViews.button(Button(this)).apply { text = "Dump page"; setOnClickListener { dumpPage() } })
         // desktop / mobile site; WhatsApp Web always stays desktop so his login keeps working
@@ -74,21 +79,9 @@ class BrowserActivity : ComponentActivity() {
         }
         root.addView(url)
 
-        // live agent strip: every step Loki takes in this browser shows here as it happens
-        val agentLine = HudViews.status(android.widget.TextView(this)).apply {
-            setTextColor(0xFFFF8A1F.toInt()); setPadding(24, 6, 24, 6); visibility = android.view.View.GONE
-        }
-        root.addView(agentLine)
-        lifecycleScope.launch {
-            StepFeed.now.collect { l ->
-                agentLine.text = l?.let { "LOKI › $it" } ?: ""
-                agentLine.visibility = if (l == null) android.view.View.GONE else android.view.View.VISIBLE
-            }
-        }
-
-        web = WebView(this)
-        Web.setup(web, desktop = true)
-        LiveBrowser.attach(web)
+        val tab = HiddenBrowser.tab(this) ?: run { finish(); return }
+        this.tab = tab
+        web = tab.web
         web.webChromeClient = object : WebChromeClient() {
             // lets file inputs work when you use the browser by hand
             override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
@@ -102,7 +95,7 @@ class BrowserActivity : ComponentActivity() {
                 }
             }
         }
-        root.addView(web, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        tab.borrow(this, root, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
             val b = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
             v.setPadding(b.left, b.top, b.right, b.bottom); insets
@@ -111,12 +104,12 @@ class BrowserActivity : ComponentActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() { if (web.canGoBack()) web.goBack() else finish() }
         })
-        val first = intent.getStringExtra("url") ?: Web.SITES.values.first()
-        applyUa(first)
-        web.loadUrl(first)
+        // the page Loki is on stays as it is; a blank tab starts on WhatsApp Web
+        intent.getStringExtra("url")?.let { applyUa(it); web.loadUrl(it) }
+            ?: run { if (web.url.isNullOrBlank() || web.url == "about:blank") { val first = Web.SITES.getValue("WhatsApp"); applyUa(first); web.loadUrl(first) } }
     }
 
-    /** Chat tools bring this screen back with a new url instead of opening a second browser. */
+    /** Opened again (e.g. from the notification) while already open. */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -172,6 +165,11 @@ class BrowserActivity : ComponentActivity() {
 
     override fun onResume() { super.onResume(); inUse = true }
     override fun onPause() { super.onPause(); inUse = false; CookieManager.getInstance().flush() }
-    override fun onDestroy() { LiveBrowser.detach(web); CookieManager.getInstance().flush(); web.destroy(); super.onDestroy() }
+    override fun onDestroy() {
+        // back into hiding, still running: Loki carries on where he left the page
+        tab?.let { t -> if (::web.isInitialized) { web.webChromeClient = null; t.giveBack(this) } }
+        CookieManager.getInstance().flush()
+        super.onDestroy()
+    }
 
 }

@@ -31,7 +31,7 @@ import com.loki.agent.brain.tools.Guard
 import com.loki.agent.data.Settings
 import com.loki.agent.data.StateStore
 import com.loki.agent.web.BrowserActivity
-import com.loki.agent.web.FlowActivity
+import com.loki.agent.web.FlowJobs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -257,7 +257,6 @@ object Agent {
     }
 
     @Volatile private var lastMacPoll = 0L
-    @Volatile private var overlayWarned = false
 
     /**
      * Every 15 min: fetch texts the Mac wants sent (Gmail alerts, failures, 8 pm summary) and
@@ -274,24 +273,14 @@ object Agent {
         }
         msgs.forEach { toOwner(ctx, AgendaText.clip(it, 600), "mac") }
         if (!settings(ctx).bridgeJobs) return "${msgs.size} alerts, jobs are off"
-        if (BrowserActivity.inUse || FlowActivity.running) return "${msgs.size} alerts, browser busy so no job"
-        if (!android.provider.Settings.canDrawOverlays(ctx)) {
-            if (!overlayWarned) log(ctx).add("mac", "Not fetching jobs: 'Display over other apps' is off for Loki")
-            overlayWarned = true
-            return "${msgs.size} alerts, jobs need 'Display over other apps'"
-        }
+        if (BrowserActivity.inUse || FlowJobs.running) return "${msgs.size} alerts, browser busy so no job"
         val job = try { b.nextJob() } catch (e: BridgeException) {
             log(ctx).add("mac", "Job fetch failed: ${e.message}")
             return "${msgs.size} alerts, job fetch failed"
         } ?: return "${msgs.size} alerts, no job due"
-        java.io.File(ctx.filesDir, FlowActivity.JOB_FILE).writeText(job)
-        try {
-            ctx.startActivity(android.content.Intent(ctx, FlowActivity::class.java)
-                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
-            log(ctx).add("mac", "Got a job from the Mac, starting it")
-        } catch (e: Exception) {
-            log(ctx).add("mac", "Could not open the job screen: ${e.javaClass.simpleName}")
-        }
+        java.io.File(ctx.filesDir, FlowJobs.JOB_FILE).writeText(job)
+        if (FlowJobs.start(ctx)) log(ctx).add("mac", "Got a job from the Mac, running it in the background")
+        else log(ctx).add("mac", "Could not start the background job")
         return "${msgs.size} alerts, job started"
     }
 

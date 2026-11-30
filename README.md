@@ -76,6 +76,39 @@ older `com.loki.app`.
 No analytics, no trackers. The only network calls are to the model and image providers you set
 up, Hugging Face for the model download, and the sites you open in Loki Browser.
 
+## New in 1.7.1: the browser works hidden, in the background
+
+What happened on the phone with 1.7 (Bypass on): "yeah mate can you send a message on whatsapp on your browser to mithilesh which greets him welcome to India" opened WhatsApp Web, searched, opened the chat with MITHILESH, then stopped with "couldn't type into the message box". After that, "don't open you just do it in background redo the task" got a plain "Boss, what do you need?".
+
+Why typing failed: WhatsApp's message box is a Lexical editor, and Lexical applies `execCommand('insertText')` a moment later, not right away. 1.7 checked the box in the same call, so it saw it empty. It then fired its backup input events too, and the box ended up holding the message three times. The exact-text check failed, and clearing it again didn't work either, because Lexical hadn't picked up the selection yet. I reproduced this in the tests with the real `lexical` npm package.
+
+What changed:
+
+- **Loki's browser is hidden.** It is a WebView owned by the Loki app, living in a `Presentation` on a private `VirtualDisplay`, so it never comes on screen.
+  - It is laid out at 412 x 915 css px, so WhatsApp shows its phone layout.
+  - It keeps running JS, timers and frames with Loki in the background.
+  - A foreground service (`BrowserService`) keeps the app alive while it works. Its ongoing notification shows the current step.
+  - It uses the same cookies and storage as before, so your logins carry over.
+  - Tasks never start the browser screen. It only opens when you ask ("open your browser") or tap **Open browser**. Opening it shows the same live page, and closing it puts the page back into hiding, still running.
+  - The orange strip is gone. Progress shows only in the chat's tool log ("hidden browser › …") and in the notification.
+  - Background pin / Mac jobs run in their own hidden tab too. The visible job screen is gone, and so is the "Display over other apps" permission.
+- **Typing, step by step with a check after each step.** Loki clicks and focuses the box, then tries these ways in order until one works:
+  1. `execCommand('insertText')`
+  2. a `beforeinput` InputEvent
+  3. a synthetic paste (`DataTransfer`)
+  4. the WebView's own text input (InputConnection `commitText`)
+  5. real key events, one per character
+
+  After each try the box must hold exactly the text (not twice, not half). Between tries it is emptied: select, wait for the editor to see the selection, delete. The generic agent's `type` action uses the same routine. If every try fails, the reply says what the box looked like.
+- **Send** is the `Send` button (or `span[data-icon*=send]`), with Enter as the fallback. Loki still says "Sent" only after reading the new bubble back with a tick.
+- **When Loki needs you** (a WhatsApp QR / link page, a login, an OTP or a captcha), you get a notification ("Loki needs you to log in to WhatsApp Web") and a chat card with **Open browser**. Loki waits up to 10 minutes and carries on by itself once you're done. In the generic agent, QR and captcha gates are detected on the page. For logins and OTPs the model asks with `ask_user`. Loki still never types passwords, OTPs or card numbers.
+- **Follow-ups**: "redo the task", "try again", "retry", "do it again" and "do it in background" re-run your last task (kept across restarts). If it already went through, Loki asks before doing it again.
+- "send a message on whatsapp to X which greets him welcome to India" is understood without the model and becomes "Welcome to India!".
+- "open youtube" / "search X" now load in the hidden browser. A search reads the top results back to you.
+- Tests:
+  - `WhatsAppLexicalChromeTest` runs every typing way, Enter-to-send, the fallbacks, a box that takes nothing, the login ping and resume, and your two exact messages, against real Lexical (`app/src/test/resources/wa/lexical_mock.js`, built from `lexical_mock.entry.js`).
+  - `NeverShowsBrowserTest` runs full chat tasks through the real Android classes and checks that no activity is ever started.
+
 ## New in 1.7: Loki works only in its own browser
 
 I recorded 1.6.2 on the phone. Here is what actually happened:
@@ -96,7 +129,7 @@ What changed:
   - If the page doesn't react, Loki falls back to a native tap (MotionEvent at the element's screen spot) or native typing (InputConnection / key events).
   - After each action Loki waits for the page to settle and checks whether anything changed.
   - There is a 25-step budget, with loop and stuck detection.
-  - Every step shows live, both in the chat ("browser › 3/25 · click [5] "Search" ✓") and on an orange strip in Loki Browser.
+  - Every step shows live in the chat ("browser › 3/25 · click [5] "Search" ✓"). Since 1.7.1 this happens in the hidden browser only.
   - In chat it is one tool, `browser_task(goal)`. "search lofi on youtube" and "open linkedin in your browser and check my notifications" go straight to it.
 - **WhatsApp recipe rebuilt against the recording** (`whatsapp.js`):
   - It works in both the narrow and the wide layout.
@@ -431,7 +464,7 @@ Calling the agent phone from the owner number = instant `TODAY`.
    4. Call screening role → pick Loki Agent.
    5. Exact alarms → allow (on Android 14/15 this is usually already on).
    6. Battery optimisation → Allow.
-   7. Display over other apps → allow (lets an approved pin open its job screen by itself).
+   7. (Not needed since 1.7.1: pins post in Loki's hidden browser, so "Display over other apps" can stay off.)
    8. Notification access → turn on **Loki job alerts**.
    9. Offline model → **Download** Qwen2.5 3B (2.1 GB) on Wi-Fi. It keeps going with the screen
       off; if it stops, tap the button again and it resumes.
@@ -446,8 +479,10 @@ Calling the agent phone from the owner number = instant `TODAY`.
    13. Voice (optional): CONFIG → Voice → **download** the speech model (38 MB), **allow microphone**,
        switch on **"Hey Loki"**. Say "Hey Loki", wait for the beep, then "what's on my agenda".
        Voice is the same as typing in chat.
-   14. Loki Browser: open web.whatsapp.com once and log in (on the same phone use "Link with phone
-       number"). Log in to any other site you want Loki to work on. Optional: CONFIG → Bots, CONFIG → Editor.
+   14. Loki Browser: open it (CONFIG → Browser, or say "open your browser"), go to web.whatsapp.com once
+       and log in (on the same phone use "Link with phone number"). Log in to any other site you want Loki
+       to work on. After that Loki works in it hidden; if a login expires you get a "Loki needs you"
+       notification. Allow Loki's notifications. Optional: CONFIG → Bots, CONFIG → Editor.
    (1.7 removed the old App helper / Hands-free accessibility steps, CONFIG → Apps and CONFIG → Game.
    If you had them on, you can switch them off in Settings → Accessibility; the services no longer exist.)
 4. Also on Nothing OS: open recents and lock the Loki card (long press → Lock), and keep the
@@ -467,8 +502,8 @@ Calling the agent phone from the owner number = instant `TODAY`.
    (see `mac/products.example.csv`, photos are added in the app afterwards).
 3. Pins → Review queue: turn the planner on. Each morning after 07:00 it makes the day's pins; or
    press **Plan today now**. Check each pin and press Approve or Skip.
-4. Approved pins post at their time, as long as the phone has "Display over other apps" and you
-   aren't using Loki Browser at that moment.
+4. Approved pins post at their time, in Loki's hidden browser, as long as you aren't using Loki
+   Browser at that moment.
 
 ### Offline model presets
 

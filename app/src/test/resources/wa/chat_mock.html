@@ -9,9 +9,16 @@
        offline=1               bubbles stay on the clock
        slow=1                  the chat takes 3 s to open after a click
        trustedonly=1           rows only open on trusted (native) clicks
-       strict=1                editors ignore execCommand too; only real (beforeinput) input counts -->
+       strict=1                editors ignore execCommand too; only real (beforeinput) input counts
+       lexical=1               the editors are REAL Lexical (npm lexical + @lexical/rich-text, bundled in lexical_mock.js,
+                               injected by the test at LEXICAL_HERE), like WhatsApp Web's own; Enter sends through
+                               Lexical's KEY_ENTER_COMMAND
+       trustedinput=1          the message box only takes REAL input: untrusted beforeinput/input/paste/key events are
+                               swallowed and execCommand does nothing (models a page/WebView where script typing fails)
+       deadbox=1               the message box takes nothing at all, not even real input (typing must fail honestly) -->
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>WhatsApp</title>
+<!--LEXICAL_HERE-->
 <style>
  body{margin:0;font-family:sans-serif} #app{display:flex;height:100vh}
  #side{width:100%;display:flex;flex-direction:column} .wide #side{width:35%} .conv{flex:1;display:flex;flex-direction:column}
@@ -34,7 +41,12 @@
 
  /* Lexical-like editor: the visible DOM is a render of a private model. Direct edits are reverted on the
     next render; only beforeinput changes the model. */
- function editor(attrs,onChange){
+ function editor(attrs,onChange,onEnter){
+  if(opt.lexical){
+   var n=el('div',Object.assign({contenteditable:'true',role:'textbox','class':'ed',spellcheck:'true'},attrs));
+   var lx=window.LexicalMock.create(n,onChange,onEnter);
+   return {node:n,get:lx.get,set:function(v){lx.set(v)},lexical:true};
+  }
   var model='';
   var e=el('div',Object.assign({contenteditable:'true',role:'textbox','data-lexical-editor':'true','class':'ed',spellcheck:'true'},attrs));
   function render(){ e.innerHTML=''; var p=el('p',{'class':'selectable-text copyable-text'}); if(model){p.appendChild(el('span',{'data-lexical-text':'true',text:model}));}else{p.appendChild(el('br'));} e.appendChild(p);
@@ -101,15 +113,22 @@
   var box=el('div',{'class':'msgs',role:'application'});
   var sendBtn=el('button',{'aria-label':'Send','data-tab':'11','class':'hidden'},[el('span',{'data-icon':'wds-ic-send-filled'})]);
   var mic=el('button',{'aria-label':'Voice message'},[el('span',{'data-icon':'ptt'})]);
-  compose=editor({'aria-label':'Type a message','aria-placeholder':'Type a message','data-tab':'10'},function(v){ sendBtn.classList.toggle('hidden',!v); mic.classList.toggle('hidden',!!v); });
+  compose=editor({'aria-label':'Type a message','aria-placeholder':'Type a message','data-tab':'10'},function(v){ sendBtn.classList.toggle('hidden',!v.trim()); mic.classList.toggle('hidden',!!v.trim()); },function(){ send(); });
   function send(){ var v=compose.get().trim(); if(!v) return; var m={t:v,out:true,st:'pending',id:String(++seq)}; history[current].push(m); window.__sent.push({to:current,text:v}); compose.set(''); renderMsgs(box);
    if(!opt.offline){ setTimeout(function(){m.st='sent';renderMsgs(box)},700); setTimeout(function(){m.st='delivered';renderMsgs(box)},1500); } }
   sendBtn.addEventListener('click',send);
-  compose.node.addEventListener('keydown',function(ev){ if(ev.key==='Enter'&&!ev.shiftKey){ ev.preventDefault(); send(); } });
+  if(!compose.lexical) compose.node.addEventListener('keydown',function(ev){ if(ev.key==='Enter'&&!ev.shiftKey){ ev.preventDefault(); send(); } });
   conv.appendChild(head); conv.appendChild(box); conv.appendChild(el('footer',{},[compose.node,sendBtn,mic]));
   renderMsgs(box);
   if(narrow){ side.classList.add('hidden'); conv.classList.remove('hidden'); }
  }
+ if(opt.trustedinput||opt.deadbox){
+  document.execCommand=function(){return false};
+  ['beforeinput','input','paste','keydown','keypress','textInput'].forEach(function(n){
+   window.addEventListener(n,function(ev){ var t=ev.target; if(!(t&&t.closest&&t.closest('footer'))) return;
+    if(opt.deadbox||!ev.isTrusted){ ev.stopImmediatePropagation(); ev.preventDefault(); } },true); });
+ }
+ window.__composeModel=function(){ return compose?compose.get():null; };
  function closeChat(){ current=null; compose=null; conv.innerHTML=''; if(narrow){ conv.classList.add('hidden'); side.classList.remove('hidden'); } }
  renderList('');
  if(narrow) conv.classList.add('hidden');

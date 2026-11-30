@@ -57,7 +57,10 @@ class WhatsAppWebChromeTest {
         val log = mutableListOf<String>()
         val out = WaWeb.message(c, "mithilesh", null, "hi", send = true, loginWaitMs = 1_000, log = log)
         assertEquals(WaOutcome.NeedsLogin, out)
-        assertTrue(log.toString(), log.contains("not logged in: waiting for you to log in"))
+        assertTrue(log.toString(), log.contains("not logged in: asked you to log in (notification)"))
+        // he was pinged once (notification + chat card) and the ping was cleared when Loki stopped waiting
+        assertEquals(listOf(WaWeb.LOGIN_ASK), c.asked)
+        assertEquals(1, c.cleared)
     }
 
     @Test fun narrowLayoutBypassSendsAndReadsBack() {
@@ -170,23 +173,22 @@ class WhatsAppWebChromeTest {
         c.js("(function(){var e=document.querySelector('footer [contenteditable]');e.innerText='plain set';return 'ok'})()")
         Thread.sleep(200)
         assertEquals("", c.js(PageJs.wa("return __wa.text()")))
-        c.js(PageJs.wa("return __wa.type('real input')"))
+        val log = mutableListOf<String>()
+        assertEquals("exec", WaWeb.typeCompose(c, "real input", log))
         assertEquals("real input", c.js(PageJs.wa("return __wa.text()")))
-        c.js(PageJs.wa("return __wa.prepCompose()"))
-        assertEquals("", c.js(PageJs.wa("return __wa.text()")))
-        c.typeNative("from keyboard")
+        // typing again replaces, never appends
+        assertEquals("exec", WaWeb.typeCompose(c, "from keyboard", log))
         assertEquals("from keyboard", c.js(PageJs.wa("return __wa.text()")))
     }
 
-    /** Editors that ignore script typing completely: the recipe falls back to real key input and still sends. */
-    @Test fun strictEditorsFallBackToNativeTyping() {
+    /** Editors that ignore execCommand: the next way (a keyboard-like beforeinput event) takes it and it still sends. */
+    @Test fun strictEditorsFallBackToTheNextWay() {
         serve("layout=narrow&out=dataid&strict=1")
         val r = Messaging.run(ToolCall("whatsapp_message", mapOf("to" to "mithilesh", "text" to "hi")), env(Mode.BYPASS))
         assertTrue(r.reply + r.lines, r.sent)
         assertEquals(listOf("MITHILESH" to "hi"), sent())
-        assertTrue(r.lines.toString(), r.lines.contains("typed the search with the keyboard"))
-        assertTrue(r.lines.toString(), r.lines.contains("typed with the keyboard"))
-        assertTrue(c.nativeTyped >= 2)
+        assertTrue(r.lines.toString(), r.lines.any { it.startsWith("exec didn't take") })
+        assertTrue(r.lines.toString(), r.lines.contains("typed with beforeinput"))
     }
 
     @Test fun scriptsReportNothingFromTheLoginPage() {

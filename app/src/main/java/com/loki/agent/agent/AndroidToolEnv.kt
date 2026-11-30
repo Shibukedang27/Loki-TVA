@@ -1,14 +1,12 @@
 package com.loki.agent.agent
 
 import android.content.Context
-import android.content.Intent
 import com.loki.agent.brain.tools.ToolEnv
 import com.loki.agent.images.ImageGen
 import com.loki.agent.jobs.JobAlerts
 import com.loki.agent.jobs.Jobs
 import com.loki.agent.pins.PinStatus
 import com.loki.agent.pins.Pins
-import com.loki.agent.web.BrowserActivity
 import kotlinx.coroutines.runBlocking
 import java.io.File
 import java.time.Instant
@@ -116,11 +114,10 @@ class AndroidToolEnv(private val ctx: Context) : ToolEnv {
 
     override fun openUrl(url: String): Boolean {
         val u = com.loki.agent.brain.tools.Targets.normalize(url) ?: return false
-        Agent.log(ctx).add("tool", "Chat opened $u in Loki Browser")
+        Agent.log(ctx).add("tool", "Chat loaded $u in the hidden browser")
         return openSite(u)
     }
 
-    override fun openSite(url: String): Boolean = try {
-        ctx.startActivity(Intent(ctx, BrowserActivity::class.java).putExtra("url", url).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true
-    } catch (e: Exception) { false }
+    /** Loads it in Loki's hidden browser. Never starts the browser screen. */
+    override fun openSite(url: String): Boolean = try { browser.open(url) } catch (e: Exception) { false }
 }

@@ -97,7 +97,9 @@ class WhatsAppRegressionTest {
         val env = FakeToolEnv()
         val t = ChatCore.respond("open whatsapp", listOf(ChatMsg("user", "open whatsapp")), "sys", env, { error("model not needed") })
         assertTrue(t.tool!!.ok); assertEquals(listOf("https://web.whatsapp.com/"), env.opened)
-        assertTrue(t.reply, t.reply.contains("Loki Browser"))
+        assertTrue(t.reply, t.reply.contains("my browser in the background"))
+        assertTrue(t.tool!!.showBrowser)
+        assertFalse(t.openBrowser)
         // an old open_app call from the model becomes WhatsApp Web too, never the native app
         val r = com.loki.agent.brain.tools.ToolRunner.run(ToolCall("open_app", mapOf("app" to "whatsapp", "to" to "+91 98765 43210")), env)
         assertTrue(r.ok); assertEquals("https://web.whatsapp.com/send?phone=919876543210", env.opened.last())

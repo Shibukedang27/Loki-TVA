@@ -58,7 +58,8 @@ Reply with ONE JSON object and nothing else. Actions:
 {"action":"read","index":N}   (index optional: whole page)
 {"action":"done","success":true,"answer":"what you did or found, quoting the page"}
 Rules: only use indexes from the list. Never type into SECRET fields (passwords, OTPs, PINs, cards). Never press pay, buy, order or book.
-If the page wants him to log in, reply done with success false and say so. If an action did nothing, try another way
+If the page needs him (his login, an OTP, a captcha), reply {"action":"ask_user","why":"login"} (or "otp" / "captcha"): Loki pings him,
+waits while he does it, then you carry on. If an action did nothing, try another way
 (a different element, Enter, scroll, wait). Say done as soon as the goal is met."""
 
     fun parseSnap(s: String?): Snap? {
@@ -119,7 +120,7 @@ If the page wants him to log in, reply done with success false and say so. If an
                     url = o.optString("url").ifBlank { null }, key = KEYS[o.optString("key").lowercase()] ?: o.optString("key").ifBlank { null },
                     dir = o.optString("direction").ifBlank { o.optString("dir").ifBlank { null } },
                     seconds = if (o.has("seconds")) o.optDouble("seconds") else if (o.has("ms")) o.optDouble("ms") / 1000 else null,
-                    answer = o.optString("answer").ifBlank { o.optString("result").ifBlank { o.optString("text").ifBlank { null } } },
+                    answer = o.optString("answer").ifBlank { o.optString("result").ifBlank { o.optString("text").ifBlank { o.optString("why").ifBlank { null } } } },
                     success = if (o.has("success")) o.optBoolean("success", true) else true,
                     enter = o.optBoolean("enter", false) || o.optBoolean("submit", false))
             } catch (e: Exception) { }
@@ -148,6 +149,7 @@ If the page wants him to log in, reply done with success false and say so. If an
         "wait", "sleep" -> "wait"
         "navigate", "goto", "go_to", "open", "open_url", "go_to_url", "load" -> "navigate"
         "back", "go_back" -> "back"
+        "ask_user", "ask_human", "need_user", "handoff", "take_over", "ask" -> "ask_user"
         "read", "read_text", "extract", "extract_content", "get_text" -> "read"
         "done", "finish", "answer", "complete", "stop" -> "done"
         else -> null
@@ -199,7 +201,13 @@ If the page wants him to log in, reply done with success false and say so. If an
                 b.sleep(1200); continue
             }
             nullSnaps = 0
-            if (whatsAppLogin(snap)) return Result(false, "WhatsApp Web in Loki Browser isn't logged in. Log in there once (on this phone use \"Link with phone number\") and ask me again. Nothing was done.", st.steps, login = true)
+            // a QR / captcha gate is certain enough to ping him straight away; logins and OTPs the model asks for (ask_user)
+            val block = b.js(PageJs.call("return __lk.blocker()")).orEmpty().let { if (it == "qr" || it == "captcha") it else "" }
+            if (block.isNotEmpty() || whatsAppLogin(snap)) {
+                if (!handOff(b, st, if (block.isEmpty()) "qr" else block, snap.url, handoffWaitMs))
+                    return Result(false, "${needText(if (block.isEmpty()) "qr" else block, host(snap.url))} I pinged you and waited, but it's still there, so I stopped. Tap \"Open browser\" in Loki, do it, then say \"try again\". Nothing was done.", st.steps, login = true)
+                continue
+            }
             val reply = think(listOf(ChatMsg("system", SYSTEM), ChatMsg("user", render(goal, st, snap))))
                 ?: return Result(false, "The model didn't answer, so I stopped after ${st.step} steps.", st.steps)
             val act = parseAction(reply)
@@ -219,6 +227,13 @@ If the page wants him to log in, reply done with success false and say so. If an
                 if (!st.sent && Guard.claimsSent(text)) text = Guard.NOT_SENT
                 return Result(act.success, text, st.steps, sent = st.sent)
             }
+            if (act.name == "ask_user") {
+                val kind = act.answer?.lowercase()?.let { w -> listOf("captcha", "otp", "qr").firstOrNull { w.contains(it) } } ?: "login"
+                val ok = handOff(b, st, kind, snap.url, handoffWaitMs, untilMoved = true)
+                st.history += "step ${st.step}: ask_user($kind) → " + if (ok) "he did it; carry on" else "he didn't"
+                if (!ok) return Result(false, "${needText(kind, host(snap.url))} I pinged you and waited, but nothing changed, so I stopped. Tap \"Open browser\" in Loki, do it, then say \"try again\". Nothing was done.", st.steps, login = true)
+                continue
+            }
             val out = act(act, snap, b, mode, st, think, maxSteps)
             if (out is Out.Wait) return Result(true, out.question + " Say yes and I'll carry on.", st.steps, pending = out.pending)
             out as Out.Done
@@ -229,6 +244,37 @@ If the page wants him to log in, reply done with success false and say so. If an
                 if (st.sent) "The send did go through." else "Nothing was sent or bought.", st.steps, sent = st.sent)
         }
         return Result(false, "I used all $maxSteps steps without finishing, boss." + if (st.sent) " The send did go through." else " Nothing was sent.", st.steps, sent = st.sent)
+    }
+
+    /** How long a task waits for him after a "Loki needs you" ping before giving up. */
+    @Volatile var handoffWaitMs = 600_000L
+
+    fun needText(kind: String, host: String) = when (kind) {
+        "qr" -> "Loki needs you to log in on $host (scan the QR or link with your phone number)."
+        "captcha" -> "Loki needs you to solve a captcha on $host."
+        "otp" -> "Loki needs you to enter a code (OTP) on $host."
+        else -> "Loki needs you to log in on $host."
+    }
+
+    /** Pings him (notification + chat card with Open browser), waits until the page no longer needs him. */
+    private fun handOff(b: BrowserEnv, st: State, kind: String, url: String, maxMs: Long, untilMoved: Boolean = false): Boolean {
+        val why = needText(kind, host(url))
+        line(b, st, "waiting for you: ${why.removePrefix("Loki needs you to ").removeSuffix(".")}")
+        b.needUser(why, url)
+        try {
+            val first = b.js(PageJs.call("return __lk.blocker()")).orEmpty().let { if (it.startsWith("err:")) "" else it }
+            var left = maxMs
+            while (left > 0) {
+                b.sleep(2_000); left -= 2_000
+                val k = b.js(PageJs.call("return __lk.blocker()")) ?: continue
+                if (k.startsWith("err:")) continue
+                // done when the gate he was asked about is gone, or (when the model asked) the page moved on
+                val moved = untilMoved && b.url().let { it.isNotEmpty() && it != url }
+                val gone = if (first.isNotEmpty()) k != first else !untilMoved && k.isEmpty()
+                if (moved || gone) { st.history += "he did the $kind step himself; carry on"; line(b, st, "you're done there, carrying on"); return true }
+            }
+            return false
+        } finally { b.userDone() }
     }
 
     private fun line(b: BrowserEnv, st: State, s: String) {
@@ -296,20 +342,11 @@ If the page wants him to log in, reply done with success false and say so. If an
                 el!!
                 val text = a.text ?: return Out.Done(false, "no text given")
                 if (el.secret) return Out.Done(false, "BLOCKED: that's a password/OTP/card field; I never type there")
-                val r = obj(b.js(PageJs.call("return __lk.type(${el.i},${PageJs.q(text)},true)")))
-                if (r?.optString("why") == "secret") return Out.Done(false, "BLOCKED: secret field")
-                // check again a moment later: editors like Lexical can quietly undo script edits
-                b.sleep(150)
-                fun holds() = (b.js(PageJs.call("return __lk.value(${el.i})")) ?: "").replace(Regex("\\s+"), " ").contains(text.replace(Regex("\\s+"), " ").trim())
-                var ok = r?.optBoolean("ok") == true && holds()
-                var how = "typed"
-                if (!ok) {
-                    // the editor ignored script input: focus it with a real tap and type with real key events
-                    r?.let { b.tap(it.optInt("x"), it.optInt("y")) }
-                    b.js(PageJs.call("var e=__lk.el(${el.i});if(e){e.focus();}return 'ok'"))
-                    b.js(PageJs.call("return __lk.clear(${el.i})"))
-                    if (b.typeNative(text)) { b.sleep(300); ok = holds(); how = "typed (native keys)" }
-                }
+                val tlog = mutableListOf<String>()
+                val way = Typer.type(b, { body -> PageJs.call(body) }, "${el.i}", text, tlog)
+                if (way == "secret") return Out.Done(false, "BLOCKED: secret field")
+                val ok = way != null
+                val how = when (way) { null, "exec" -> "typed"; "ime", "keys" -> "typed (native $way)"; else -> "typed ($way)" }
                 if (ok) st.lastTyped = text
                 if (ok && a.enter) {
                     val k = key(b, "Enter", mode, snap, el, st, think, maxSteps)
@@ -321,7 +358,7 @@ If the page wants him to log in, reply done with success false and say so. If an
             "clear" -> {
                 needEl()?.let { return it }
                 if (el!!.secret) return Out.Done(false, "BLOCKED: secret field")
-                Out.Done(obj(b.js(PageJs.call("return __lk.clear(${el.i})")))?.optBoolean("ok") == true, "cleared")
+                Out.Done(Typer.clear(b, { body -> PageJs.call(body) }, "${el.i}"), "cleared")
             }
             "key" -> key(b, a.key ?: "Enter", mode, snap, null, st, think, maxSteps)
             "scroll" -> {

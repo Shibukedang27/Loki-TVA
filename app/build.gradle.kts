@@ -38,8 +38,8 @@ android {
         applicationId = "com.loki.agent"
         minSdk = 29
         targetSdk = 35
-        versionCode = 10
-        versionName = "1.7"
+        versionCode = 11
+        versionName = "1.7.1"
         // the offline model only runs on 64-bit ARM phones
         ndk { abiFilters += "arm64-v8a" }
         // Glyph key. Not needed on Nothing OS 4 (Android 16). "test" works in Glyph debug mode.

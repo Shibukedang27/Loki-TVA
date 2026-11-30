@@ -59,6 +59,9 @@ object Intents {
     private val SEARCH = Regex("""^(?:can you |could you )?(?:search|google|look up|lookup|search up)(?: for| about)?\s+(.+?)(?:\s+(?:on|in|using) (?:google|the web|the internet|your browser|the browser|browser))?$""")
     private val DIAL = Regex("""^(?:call|dial|ring|phone)\s+(\+?[\d][\d\s-]{5,17}\d)$""")
 
+    private fun tidyKeep(text: String) = text.trim().replace(Regex("\\s+"), " ").replace(Regex("""^(?:(?:hey|ok|okay|yeah|mate|bro|boss|loki|just)[\s,]+)+""", RegexOption.IGNORE_CASE), "")
+        .replace(Regex("""[\s,]+(?:mate|bro|boss|loki)[.!?]*$""", RegexOption.IGNORE_CASE), "")
+
     private fun tidy(text: String) = text.lowercase().replace(Regex("""[!?,;"“”]"""), " ").replace(FILLER, " ")
         .replace(Regex("\\s+"), " ").trim().trimEnd('.')
 
@@ -66,7 +69,11 @@ object Intents {
      * "check whatsapp in your browser", "open youtube", "can you see my whatsapp", "search X".
      * [earlier] = his earlier messages, newest last: "check in your browser" means the thing he just talked about.
      */
+    /** "open your browser", "show me loki browser": the only words that put the browser on his screen. */
+    private val SHOW_BROWSER = Regex("""^(?:can you |could you |will you |pls |please )?(?:open|show|bring up|pull up|show me|let me see|i want to see)\s+(?:me\s+)?(?:the |your |ur |loki'?s?\s+|my )?(?:loki\s+)?(?:browser|hidden browser|loki browser)(?:\s+(?:screen|window|now|for me|please|pls))*[.!?]*$""", RegexOption.IGNORE_CASE)
+
     fun route(text: String, earlier: List<String> = emptyList(), caps: Caps = Caps()): Route? {
+        if (SHOW_BROWSER.matches(tidyKeep(text))) return Route.Call(ToolCall("show_browser", mapOf("by" to "him")))
         message(text)?.let { return Route.Call(it) }
         val t = tidy(text)
         if (t.isEmpty() || t.length > 200) return null
@@ -184,7 +191,7 @@ object Intents {
 
     // ---- messages: "send hi message to mithilesh on whatsapp", "tell X that ...", "sms X ..." ----
 
-    private val LEAD = Regex("""^(?:(?:now|ok|okay|hey|hi loki|yo|so|and|also|then|please|pls|plz|mate|bro|boss|loki|just)[\s,]+)*(?:can you |could you |will you |would you |pls |please )?""", RegexOption.IGNORE_CASE)
+    private val LEAD = Regex("""^(?:(?:yeah|yea|yes|yep|yup|now|ok|okay|hey|hi loki|yo|so|and|also|then|please|pls|plz|mate|bro|boss|loki|just)[\s,]+)*(?:can you |could you |will you |would you |pls |please )?""", RegexOption.IGNORE_CASE)
     private val VIA_BROWSER = Regex("""\s+(?:from|on|in|using|via|through|with)\s+(?:your|the|my|loki'?s?)?\s*(?:loki\s+)?(?:browser|chrome)\b""", RegexOption.IGNORE_CASE)
     private val SAY = Regex("""^(?:say|wish)\s+["“']?(.+?)["”']?\s+to\s+(.+?)$CH?$""", RegexOption.IGNORE_CASE)
     private val TAIL = Regex("""[\s,]*(?:\b(?:mate|bro|boss|please|pls|plz|now|for me|right now|quickly)\b[\s,.!]*)*[.!]*$""", RegexOption.IGNORE_CASE)
@@ -193,6 +200,16 @@ object Intents {
     private val M1 = Regex("""^(?:send|drop|shoot|write)\s+(?:a\s+|an\s+)?(?:(whatsapp|wa|sms|text)\s+)?(?:message|msg|text)\s+to\s+(.+?)\s+(?:saying|that says|with|that|:)\s+(.+?)$CH?$""", RegexOption.IGNORE_CASE)
     private val M2 = Regex("""^(?:send|drop|shoot|write)\s+(?:a\s+|an\s+)?["“']?(.+?)["”']?\s+(?:(?:whatsapp\s+|wa\s+|sms\s+)?(?:message|msg|text)\s+)?to\s+(.+?)$CH?$""", RegexOption.IGNORE_CASE)
     private val M3 = Regex("""^(whatsapp|message|msg|tell|text|sms|ping)\s+(.+?)$CH?\s+(?:saying\s+|that\s+|:\s*|with\s+)?["“']?(.+?)["”']?$CH?$""", RegexOption.IGNORE_CASE)
+
+    private val GREET = Regex("""\s+(?:which|that|who|and)\s+(?:greets?|wishes|welcomes?|congratulates?)\s+(?:him|her|them)(?:\s+(?:with|saying|by saying|like))?\s+["“']?(.+?)["”']?$""", RegexOption.IGNORE_CASE)
+
+    /** "welcome to India" -> "Welcome to India!" */
+    fun greeting(raw: String): String {
+        val g = raw.trim().trimEnd('.', ' ')
+        if (g.isEmpty()) return g
+        val c = g.replaceFirstChar { it.uppercase() }
+        return if (c.last() in "!?") c else "$c!"
+    }
 
     /** A message request, as a whatsapp_message / sms_message call. Null when it isn't one. */
     fun message(text: String): ToolCall? {
@@ -204,6 +221,10 @@ object Intents {
         val viaBrowser = VIA_BROWSER.containsMatchIn(t)
         t = VIA_BROWSER.replace(t, "").trim()
         t = TAIL.replace(t, "").trim()
+        // "send a message on whatsapp to X" -> "send a whatsapp message to X"
+        t = Regex("""\b(message|msg|text)\s+(?:on|via|through|over)\s+(whatsapp|wa)\s+to\b""", RegexOption.IGNORE_CASE).replace(t) { m -> "${m.groupValues[2]} ${m.groupValues[1]} to" }
+        // "... to X which greets him welcome to India" -> "... to X saying Welcome to India!"
+        t = GREET.replace(t) { m -> " saying " + greeting(m.groupValues[1]) }
         if (t.length > 300) return null
         message0(t, viaBrowser)?.let { c ->
             val a = LinkedHashMap(c.args)

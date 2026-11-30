@@ -77,6 +77,8 @@ sealed class WaOutcome {
  */
 object WaWeb {
     const val HOME = "https://web.whatsapp.com/"
+    /** How long a task waits for him to log in after the ping, before giving up (10 minutes). */
+    @Volatile var loginWait = 600_000L
 
     private fun js(b: BrowserEnv, body: String, timeout: Long = 15_000) = b.js(PageJs.wa(body), timeout)
 
@@ -94,14 +96,17 @@ object WaWeb {
      * [send] = press send (Bypass, or after his yes). [loginWaitMs] = how long to wait for him to log in.
      */
     fun message(b: BrowserEnv, who: String?, number: String?, text: String, send: Boolean, self: Boolean = false,
-                ownerName: String = "", loginWaitMs: Long = 180_000, log: MutableList<String> = mutableListOf()): WaOutcome {
+                ownerName: String = "", loginWaitMs: Long = loginWait, log: MutableList<String> = mutableListOf()): WaOutcome {
         fun say(s: String) { log += s; b.step("WhatsApp · $s") }
         if (!b.url().contains("web.whatsapp.com")) { if (!b.open(HOME)) return WaOutcome.Failed("Loki Browser didn't open"); say("opened web.whatsapp.com") }
         if (!waitFor(b, 45_000, 700) { state(b) != "loading" }) return WaOutcome.Failed("WhatsApp Web didn't finish loading")
         if (state(b) == "login") {
-            say("not logged in: waiting for you to log in")
-            if (!waitFor(b, loginWaitMs, 2000) { state(b) == "ready" }) return WaOutcome.NeedsLogin
-            say("logged in")
+            // the only time he's needed: ping him (notification + chat card), wait, then carry on by itself
+            say("not logged in: asked you to log in (notification)")
+            b.needUser(LOGIN_ASK, HOME)
+            val ok = try { waitFor(b, loginWaitMs, 2000) { state(b) == "ready" } } finally { b.userDone() }
+            if (!ok) return WaOutcome.NeedsLogin
+            say("logged in, carrying on")
         }
         val chat: String
         if (number != null) {
@@ -121,14 +126,10 @@ object WaWeb {
                     if (!waitFor(b, 30_000, 700) { js(b, "return __wa.box()") == "y" }) return WaOutcome.Failed("couldn't find WhatsApp's search box")
                 }
             }
-            val sr = js(b, "return __wa.search(${PageJs.q(q)})")
-            b.sleep(250)
-            if (sr != "ok" || !sameText(js(b, "return __wa.boxText()") ?: "", q)) {
-                // the search editor ignored script input: real tap + real keys
-                val p = obj(js(b, "return __wa.boxPoint()"))
-                b.tap(p.optInt("x"), p.optInt("y")); b.typeNative(q)
-                log += "typed the search with the keyboard"
-            }
+            val slog = mutableListOf<String>()
+            val sh = Typer.type(b, { body -> PageJs.wa(body) }, "__wa.boxEl()", q, slog)
+            if (sh == null) return WaOutcome.Failed("couldn't type \"$q\" into WhatsApp's search box (${slog.lastOrNull() ?: ""})")
+            if (sh != "exec") log += "typed the search with $sh"
             say("searched \"$q\"")
             var titles = emptyList<String>()
             waitFor(b, 8_000, 700) { titles = parse(js(b, "return __wa.results()")); ContactMatch.pick(q, titles) { it }.isNotEmpty() }
@@ -148,18 +149,23 @@ object WaWeb {
             }
             say("chat $chat is open")
         }
-        val r = obj(js(b, "return __wa.type(${PageJs.q(text)})"))
-        if (r.optString("why") == "secret") return WaOutcome.Failed("that box looks like a password field, so I left it")
-        if (!sameText(js(b, "return __wa.text()") ?: "", text)) {
-            val p = obj(js(b, "return __wa.prepCompose()"))
-            b.tap(p.optInt("x"), p.optInt("y"))
-            b.typeNative(text)
-            if (!waitFor(b, 2_000) { sameText(js(b, "return __wa.text()") ?: "", text) }) return WaOutcome.Failed("couldn't type into the message box")
-            say("typed with the keyboard")
-        }
+        val how = typeCompose(b, text, log) ?: return WaOutcome.Failed("couldn't type into the message box (${log.lastOrNull() ?: ""})")
+        log += "typed with $how"
         say("typed \"${text.take(40)}\"")
         if (!send) return WaOutcome.Ready(chat, text)
         return pressSend(b, chat, text, log)
+    }
+
+    const val LOGIN_ASK = "Loki needs you to log in to WhatsApp Web"
+
+    /** Puts [text] in WhatsApp's message box (Lexical) with [Typer]; null + a log line describing the box if nothing took. */
+    fun typeCompose(b: BrowserEnv, text: String, log: MutableList<String> = mutableListOf()): String? {
+        val lib = { body: String -> PageJs.wa(body) }
+        if (js(b, "return __wa.compose()") != "y") { log += "no message box"; return null }
+        val how = Typer.type(b, lib, "__wa.composeEl()", text, log)
+        if (how == "secret") { log += "the message box looks like a password field"; return null }
+        if (how == null) log += "message box: " + (js(b, "return __wa.composeInfo()") ?: "?")
+        return how
     }
 
     /** Presses send in the open chat and proves it: a NEW outgoing bubble with this exact text and a tick. */
@@ -247,7 +253,7 @@ object Messaging {
             detail = "WhatsApp Web · ${out.chat} · ${out.status}", lines = log, sent = true)
         is WaOutcome.Queued -> ToolResult(false, "QUEUED · clock", "\"${out.text}\" is in your chat with ${out.chat} but still shows the clock, so it hasn't gone out yet (network?). WhatsApp will send it when it can.",
             detail = "WhatsApp Web · ${out.chat} · waiting to send", lines = log)
-        is WaOutcome.Ready -> ToolResult(true, "WAITING · your yes", "Opened your chat with ${out.chat} in Loki Browser with \"${out.text}\" typed. Send it, boss?",
+        is WaOutcome.Ready -> ToolResult(true, "WAITING · your yes", "Your chat with ${out.chat} is open in my browser with \"${out.text}\" typed. Send it, boss?",
             detail = "WhatsApp Web · ${out.chat} · typed, not sent", lines = log,
             pending = Pending("Send \"${out.text}\" to ${out.chat}?") {
                 val l = mutableListOf<String>()
@@ -255,7 +261,7 @@ object Messaging {
             })
         is WaOutcome.Ambiguous -> ToolResult(false, "ASK · ${out.names.size} matches", "A few chats match, boss: ${out.names.joinToString("; ")}. Which one? Say the full name.", lines = log)
         is WaOutcome.NotFound -> ToolResult(false, "NOT FOUND · ${out.query}", "I couldn't find a WhatsApp chat called \"${out.query}\". Nothing was sent. Try the full name or the number.", lines = log)
-        WaOutcome.NeedsLogin -> ToolResult(false, "LOGIN · WhatsApp Web", "WhatsApp Web in Loki Browser isn't logged in. It's open now: log in once (on this phone use \"Link with phone number\"), then ask me again. Nothing was sent.", lines = log)
+        WaOutcome.NeedsLogin -> ToolResult(false, "LOGIN · WhatsApp Web", "WhatsApp Web isn't logged in in my browser. I pinged you and waited, but no login came. Tap \"Open browser\" in Loki, log in once (on this phone use \"Link with phone number\"), then say \"try again\". Nothing was sent.", lines = log)
         is WaOutcome.Failed -> ToolResult(false, "FAILED · ${out.why.take(50)}", "Not sent, boss: ${out.why}.", lines = log)
     }
 }

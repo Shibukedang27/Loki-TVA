@@ -47,7 +47,11 @@ class ChromeBrowser private constructor(private val proc: Process, private val d
     private val ids = AtomicInteger(1)
     val dpr = 2.625
     val stepsSeen = mutableListOf<String>()
-    var taps = 0; var nativeTyped = 0; var nativeKeys = 0
+    var taps = 0; var nativeTyped = 0; var nativeKeys = 0; var nativeKeyChars = 0
+    /** needUser() pings, and whether each was cleared again. */
+    val asked = mutableListOf<String>(); var cleared = 0
+    /** Runs when Loki asks for him (a test "logs in" here). */
+    var onAsk: ((String) -> Unit)? = null
 
     companion object {
         fun chromePath(): String? = listOf(System.getenv("CHROME_BIN"), "/usr/bin/google-chrome", "/usr/bin/google-chrome-stable", "/usr/bin/chromium", "/usr/bin/chromium-browser")
@@ -131,7 +135,19 @@ class ChromeBrowser private constructor(private val proc: Process, private val d
         taps++; Thread.sleep(150); return true
     }
 
-    override fun typeNative(text: String): Boolean { send("Input.insertText", JSONObject().put("text", text)); nativeTyped++; Thread.sleep(150); return true }
+    override fun typeNative(text: String): Boolean { if (!imeWorks) return true; send("Input.insertText", JSONObject().put("text", text)); nativeTyped++; Thread.sleep(150); return true }
+
+    /** Like Android key events per character: a trusted keyDown carrying the character, then keyUp. */
+    override fun keysNative(text: String): Boolean {
+        for (ch in text) {
+            val k = ch.toString()
+            send("Input.dispatchKeyEvent", JSONObject().put("type", "keyDown").put("key", k).put("text", k).put("unmodifiedText", k))
+            send("Input.dispatchKeyEvent", JSONObject().put("type", "keyUp").put("key", k))
+        }
+        nativeKeyChars += text.length; Thread.sleep(150); return true
+    }
+    /** Turn off one native input path, to prove the others (and to model a WebView where it does nothing). */
+    var imeWorks = true
 
     override fun keyNative(key: String): Boolean {
         val code = mapOf("Enter" to 13, "Escape" to 27, "Tab" to 9, "Backspace" to 8, "ArrowDown" to 40, "ArrowUp" to 38)[key] ?: return false
@@ -144,6 +160,8 @@ class ChromeBrowser private constructor(private val proc: Process, private val d
 
     override fun back(): Boolean { eval("history.back()"); Thread.sleep(300); return true }
     override fun step(line: String) { synchronized(stepsSeen) { stepsSeen += line } }
+    override fun needUser(reason: String, url: String) { synchronized(asked) { asked += reason }; onAsk?.invoke(reason) }
+    override fun userDone() { cleared++ }
 
     override fun close() {
         try { ws.close(1000, null) } catch (e: Exception) { }

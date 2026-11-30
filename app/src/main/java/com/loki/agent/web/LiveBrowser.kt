@@ -1,7 +1,6 @@
 package com.loki.agent.web
 
 import android.content.Context
-import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -16,55 +15,56 @@ import kotlinx.coroutines.flow.StateFlow
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
-/**
- * The one Loki Browser WebView that's open right now. Chat tools drive this same WebView, so they
- * use his existing logins (same cookies and storage as 1.6.1: default WebView profile, no suffix).
- */
+/** Loki Browser settings shared by the hidden browser and the screen he opens by hand. */
 object LiveBrowser {
-    @Volatile private var page: WebViewPage? = null
-    @Volatile private var web: WebView? = null
-
-    fun attach(w: WebView) { web = w; page = WebViewPage(w) }
-    fun detach(w: WebView) { if (web === w) { web = null; page = null } }
-    fun page(): WebViewPage? = page
-    fun view(): WebView? = web
+    fun page(): WebViewPage? = HiddenBrowser.view()?.let { WebViewPage(it) }
+    fun view(): WebView? = HiddenBrowser.view()
 
     /** Desktop user agent: on by default (what 1.6.1 always used). WhatsApp Web always gets desktop. */
     fun desktop(ctx: Context) = ctx.getSharedPreferences("settings", Context.MODE_PRIVATE).getBoolean("browser_desktop", true)
     fun setDesktop(ctx: Context, on: Boolean) = ctx.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().putBoolean("browser_desktop", on).apply()
     fun needsDesktop(url: String) = url.contains("whatsapp.com")
+
+    /** Picks the user agent for [url] and loads it. Main thread. */
+    fun load(ctx: Context, w: WebView, url: String) {
+        val ua = if (needsDesktop(url) || desktop(ctx)) Web.desktopUa(ctx) else android.webkit.WebSettings.getDefaultUserAgent(ctx)
+        if (w.settings.userAgentString != ua) w.settings.userAgentString = ua
+        w.loadUrl(url)
+    }
 }
 
-/** BrowserEnv backed by the live BrowserActivity. Blocking; call from a background thread. */
+/**
+ * BrowserEnv backed by Loki's hidden browser ([HiddenBrowser]). Never starts an activity: the browser
+ * only comes on screen when he opens it himself. Blocking; call from a background thread.
+ */
 class AndroidBrowserEnv(private val ctx: Context) : BrowserEnv {
+    private fun page(): WebViewPage? { HiddenBrowser.touch(); return LiveBrowser.page() }
+
     override fun open(url: String): Boolean {
-        val had = LiveBrowser.page()
-        val before = had?.url() ?: ""
-        try {
-            ctx.startActivity(Intent(ctx, BrowserActivity::class.java).putExtra("url", url)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
-        } catch (e: Exception) { return false }
-        var waited = 0
-        while (LiveBrowser.page() == null && waited < 10_000) { Thread.sleep(200); waited += 200 }
-        val p = LiveBrowser.page() ?: return false
-        if (had != null && before == url) return true
+        BrowserService.start(ctx)
+        val tab = HiddenBrowser.tab(ctx) ?: return false
+        val p = WebViewPage(tab.web)
+        val before = p.url()
+        if (before == url) return true
+        HiddenBrowser.onMain { LiveBrowser.load(ctx, tab.web, url) }
         // wait for the new page to start and finish loading
-        waited = 0
+        var waited = 0
         while (waited < 20_000) {
-            Thread.sleep(400); waited += 400
+            Thread.sleep(400); waited += 400; HiddenBrowser.touch()
             val state = p.js("document.readyState", 3_000)
             if (state == "complete" && p.url().isNotEmpty() && (p.url() != before || waited > 3_000)) break
         }
-        com.loki.agent.agent.Agent.log(ctx).add("browser", "Chat opened $url")
+        com.loki.agent.agent.Agent.log(ctx).add("browser", "Loaded $url in the hidden browser")
         return true
     }
 
-    override fun js(code: String, timeoutMs: Long): String? = LiveBrowser.page()?.js(code, timeoutMs)
-    override fun url(): String = LiveBrowser.page()?.url() ?: ""
+    override fun js(code: String, timeoutMs: Long): String? = page()?.js(code, timeoutMs)
+    override fun url(): String = page()?.url() ?: ""
 
     /** Runs [f] on the WebView's thread and waits for it. */
     private fun <T> onUi(timeoutMs: Long = 3_000, f: (WebView) -> T): T? {
         val w = LiveBrowser.view() ?: return null
+        HiddenBrowser.touch()
         if (Looper.myLooper() == Looper.getMainLooper()) return try { f(w) } catch (e: Exception) { null }
         var out: T? = null
         val done = CountDownLatch(1)
@@ -89,17 +89,31 @@ class AndroidBrowserEnv(private val ctx: Context) : BrowserEnv {
         return ok
     }
 
-    /**
-     * Real typing into the focused field: first through an InputConnection (what the keyboard uses, so
-     * editors like WhatsApp's Lexical see genuine insertText), else key events from the virtual keymap.
-     */
+    /** Real text input the way the keyboard commits it: the WebView's own InputConnection. */
     override fun typeNative(text: String): Boolean {
         val ok = onUi { w ->
             w.requestFocus()
-            val ic = w.onCreateInputConnection(EditorInfo())
-            if (ic != null && ic.commitText(text, 1)) return@onUi true
-            val evs = KeyCharacterMap.load(KeyCharacterMap.VIRTUAL_KEYBOARD).getEvents(text.toCharArray()) ?: return@onUi false
-            evs.forEach { w.dispatchKeyEvent(it) }; true
+            val ic = w.onCreateInputConnection(EditorInfo()) ?: return@onUi false
+            ic.commitText(text, 1)
+        } ?: false
+        Thread.sleep(250)
+        return ok
+    }
+
+    /** Real key events, one character at a time, with the WebView focused (works hidden too). */
+    override fun keysNative(text: String): Boolean {
+        val km = KeyCharacterMap.load(KeyCharacterMap.VIRTUAL_KEYBOARD)
+        val ok = onUi { w ->
+            w.requestFocus()
+            for (ch in text) {
+                val evs = km.getEvents(charArrayOf(ch))
+                if (evs != null) evs.forEach { w.dispatchKeyEvent(it) }
+                else {
+                    @Suppress("DEPRECATION")
+                    w.dispatchKeyEvent(KeyEvent(SystemClock.uptimeMillis(), ch.toString(), KeyCharacterMap.VIRTUAL_KEYBOARD, 0))
+                }
+            }
+            true
         } ?: false
         Thread.sleep(250)
         return ok
@@ -123,10 +137,13 @@ class AndroidBrowserEnv(private val ctx: Context) : BrowserEnv {
 
     override fun back(): Boolean = onUi { w -> if (w.canGoBack()) { w.goBack(); true } else false } ?: false
 
-    override fun step(line: String) = StepFeed.push(line)
+    override fun step(line: String) { HiddenBrowser.touch(); StepFeed.push(line) }
+
+    override fun needUser(reason: String, url: String) { BrowserService.start(ctx); Handoff.ask(ctx, reason, url) }
+    override fun userDone() = Handoff.done(ctx)
 }
 
-/** Live browser-agent progress: the chat status line and the Loki Browser overlay both watch this. */
+/** Live browser-agent progress: the chat tool log and the ongoing notification watch this. */
 object StepFeed {
     private val _now = MutableStateFlow<String?>(null)
     val now: StateFlow<String?> = _now

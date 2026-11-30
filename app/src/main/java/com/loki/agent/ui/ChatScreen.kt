@@ -133,6 +133,8 @@ fun ChatScreen(modifier: Modifier) {
                 }
             } finally { Glyph.pulse(ctx, false) }
             items += ChatItem("assistant", turn.reply, turn.tool, turn.note, fresh = true, confirm = turn.confirm, ask = turn.ask)
+            // only when he asked for it in his own words ("open your browser")
+            if (turn.openBrowser) try { ctx.startActivity(com.loki.agent.web.Handoff.openIntent(ctx)) } catch (e: Exception) { }
             if (settings.chatHaptics) when {
                 turn.tool?.ok == true -> hx.confirm()
                 turn.tool != null || turn.failed -> hx.reject()
@@ -155,8 +157,10 @@ fun ChatScreen(modifier: Modifier) {
     }
 
     var mode by remember { mutableStateOf(settings.chatMode) }
-    // live browser-agent steps ("3/25 · click [5] "Send" ✓") while Loki works in Loki Browser
+    // live steps ("3/25 · click [5] "Send" ✓") while Loki works in its hidden browser; shown here only
     val liveStep by com.loki.agent.web.StepFeed.now.collectAsState()
+    // "Loki needs you": a login / QR / OTP / captcha only he can do
+    val needYou by com.loki.agent.web.Handoff.now.collectAsState()
 
     LaunchedEffect(items.size, busy) { if (items.isNotEmpty()) list.animateScrollToItem(items.size - 1 + if (busy) 1 else 0) }
     LaunchedEffect(Unit) { ChatHistory.pending?.let { ChatHistory.pending = null; send(it) } }
@@ -214,7 +218,19 @@ fun ChatScreen(modifier: Modifier) {
                     HudSpinner(14.dp)
                     Text("  PROCESSING… ${loading.uppercase()}", style = Hud.mono.copy(color = Hud.RedText, fontSize = 11.sp, letterSpacing = 1.2.sp))
                 }
-                liveStep?.let { HudLogLine("browser › $it", Modifier.padding(top = 4.dp), Hud.Fg) }
+                liveStep?.let {
+                    com.loki.agent.web.StepFeed.recent().takeLast(5).forEach { l -> HudLogLine("hidden browser › $l", Modifier.padding(top = 2.dp), if (l == it) Hud.Fg else Hud.Muted) }
+                }
+            }
+        }
+        needYou?.let { ask ->
+            com.loki.agent.ui.hud.HudFrame(Modifier.fillMaxWidth().padding(top = 6.dp), red = true, pad = 10.dp) {
+                com.loki.agent.ui.hud.HudLabel("loki needs you", color = Hud.RedText)
+                HudLogLine(ask.reason, color = Hud.Fg)
+                HudLogLine("Loki's browser stays hidden until you open it. Do the step, close it, and Loki carries on by itself.", color = Hud.Muted)
+                Row(Modifier.padding(top = 4.dp)) {
+                    HudBtn("open browser", kind = HudKind.Red) { try { ctx.startActivity(com.loki.agent.web.Handoff.openIntent(ctx)) } catch (e: Exception) { } }
+                }
             }
         }
         if (status.isNotEmpty()) HudLabel(status, Modifier.padding(top = 4.dp), size = 10.sp)
@@ -271,6 +287,10 @@ private fun ToolBox(t: ToolLog, m: ChatItem, onUndo: () -> Unit) {
             }
         }
         if (t.ok && t.undo != null && !m.undone) Row(Modifier.padding(top = 4.dp)) { HudBtn("undo") { onUndo() } }
+        if (t.showBrowser) {
+            val c = LocalContext.current
+            Row(Modifier.padding(top = 4.dp)) { HudBtn("open browser") { try { c.startActivity(com.loki.agent.web.Handoff.openIntent(c)) } catch (e: Exception) { } } }
+        }
     }
 }
 

@@ -17,14 +17,31 @@ if (!window.__wa) window.__wa = (function () {
     if (c.length) return c[0];
     return editables().filter(isSearch)[0] || null;
   }
+  /* The message box. WhatsApp Web's is a Lexical editor: footer div[contenteditable=true][data-tab="10"],
+     aria-label "Type a message". Tried most specific first; the first selector that matches wins. */
+  var COMPOSE = ['footer div[contenteditable="true"][data-tab="10"]', '[contenteditable="true"][data-tab="10"]',
+    'footer [contenteditable="true"][aria-label^="Type a message"]', '[contenteditable="true"][aria-label^="Type a message"]',
+    '[contenteditable="true"][aria-placeholder^="Type a message"]', 'footer [contenteditable="true"][role=textbox]',
+    'footer [contenteditable="true"]', '#main [role=textbox][contenteditable="true"]'];
   function compose() {
-    var c = visq('footer [contenteditable="true"],[aria-label^="Type a message"][contenteditable="true"],[aria-placeholder^="Type a message"],' +
-      '#main [role=textbox][contenteditable="true"],[data-tab="10"][contenteditable="true"]').filter(function (e) { return !isSearch(e); });
-    if (c.length) return c[c.length - 1];
+    for (var i = 0; i < COMPOSE.length; i++) {
+      var c = visq(COMPOSE[i]).filter(function (e) { return !isSearch(e) && !L.secret(e); });
+      if (c.length) return c[c.length - 1];
+    }
     // structural fallback: the lowest editable on screen that isn't the search box
     var all = editables().filter(function (e) { return !isSearch(e) && !L.secret(e); });
     all.sort(function (a, b) { return b.getBoundingClientRect().top - a.getBoundingClientRect().top; });
     return all[0] || null;
+  }
+  function ctext(c) { return c ? L.value(c) : null; }
+  /* what the box looks like, for the log when typing fails */
+  function composeInfo() {
+    var c = compose(); if (!c) return 'no message box';
+    var a = c.attributes, o = [];
+    for (var i = 0; i < a.length && o.length < 8; i++) if (a[i].name !== 'style' && a[i].name !== 'class') o.push(a[i].name + '=' + String(a[i].value).slice(0, 30));
+    var ae = document.activeElement;
+    return c.tagName.toLowerCase() + '[' + o.join(' ') + '] text="' + (ctext(c) || '').slice(0, 30) + '" focused=' + (ae === c || c.contains(ae)) +
+      ' hasFocus=' + document.hasFocus() + ' visibility=' + document.visibilityState;
   }
   function rows() {
     var r = visq('#pane-side [role=listitem],#pane-side [role=row],[aria-label="Chat list"] [role=listitem],[aria-label="Chat list"] [role=row],' +
@@ -74,10 +91,10 @@ if (!window.__wa) window.__wa = (function () {
     if (!b.length) return 'nobtn';
     var t = b[0].closest('button,[role=button]') || b[0]; var p = L.point(t); L.fire(t, p.cx, p.cy); return 'ok';
   }
-  function type(s) { var c = compose(); if (!c) return JSON.stringify({ ok: false, why: 'nocompose' }); return L.type(c, s, true); }
-  function text() { var c = compose(); return c ? (c.innerText || '').replace(/\s+/g, ' ').trim() : null; }
+  function text() { return ctext(compose()); }
   function sendBtn() {
-    var i = visq('[data-icon="send"],[data-icon="wds-ic-send-filled"],[data-icon="send-light"],[aria-label="Send"],[data-testid="send"],[data-testid="compose-btn-send"]');
+    var i = visq('button[aria-label="Send"],[role=button][aria-label="Send"],[data-icon="send"],[data-icon="wds-ic-send-filled"],[data-icon="send-light"],[aria-label="Send"],[data-testid="send"],[data-testid="compose-btn-send"]');
+    if (!i.length) i = visq('footer span[data-icon*="send"],span[data-icon*="send"]');
     if (!i.length) return null;
     return i[0].closest('button,[role=button]') || i[0];
   }
@@ -122,19 +139,13 @@ if (!window.__wa) window.__wa = (function () {
     return (t.indexOf('phone number shared via url is invalid') >= 0 || t.indexOf("isn't on whatsapp") >= 0) ? 'yes' : 'no';
   }
   return { state: state, box: function () { return box() ? 'y' : 'n'; }, compose: function () { return compose() ? 'y' : 'n'; }, search: search,
-    results: results, pick: pick, header: header, back: back, type: type, text: text, send: send, count: count, last: last, invalid: invalid,
+    results: results, pick: pick, header: header, back: back, text: text, send: send, count: count, last: last, invalid: invalid,
+    composeEl: compose, composeInfo: composeInfo,
     hasSend: function () { return sendBtn() ? 'y' : 'n'; },
     boxText: function () { var b = box(); return b ? (b.isContentEditable ? b.innerText : b.value || '').replace(/\s+/g, ' ').trim() : ''; },
     /* empties the search box and focuses it, ready for real key events */
     boxPoint: function () { var b = box(); if (!b) return '{}'; var p = L.point(b); L.fire(b, p.cx, p.cy); b.focus();
       if (b.isContentEditable) { var r = document.createRange(); r.selectNodeContents(b); var s = getSelection(); s.removeAllRanges(); s.addRange(r); document.execCommand('delete', false, null); }
       return JSON.stringify(p); },
-    /* empties the compose box and focuses it, ready for real key events */
-    prepCompose: function () {
-      var c = compose(); if (!c) return '{}';
-      var p = L.point(c); L.fire(c, p.cx, p.cy); c.focus();
-      var r = document.createRange(); r.selectNodeContents(c); var sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
-      document.execCommand('delete', false, null);
-      return JSON.stringify(p);
-    } };
+    boxEl: box };
 })();

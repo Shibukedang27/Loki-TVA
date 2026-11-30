@@ -31,7 +31,6 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <!-- lets a due pin open the job screen while the app is in the background -->
-    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <!-- Glyph lights on Nothing phones (ignored on other phones) -->
@@ -70,16 +69,6 @@
             android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout"
             android:windowSoftInputMode="adjustResize" />
 
-        <activity
-            android:name=".web.FlowActivity"
-            android:exported="false"
-            android:excludeFromRecents="true"
-            android:taskAffinity="com.loki.agent.jobs"
-            android:theme="@style/Theme.Loki.Browser"
-            android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout" />
-
-
-
         <service
             android:name=".voice.VoiceService"
             android:exported="false"
@@ -117,6 +106,12 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Personal assistant that keeps running to send schedule reminders by SMS and screen calls" />
         </service>
+
+        <!-- keeps Loki alive while its hidden browser works in the background; ongoing notification -->
+        <service
+            android:name=".web.BrowserService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
 
         <service
             android:name=".brain.local.ModelDownloadService"

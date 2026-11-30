@@ -175,4 +175,44 @@ class BrowserAgentChromeTest {
         assertEquals(r.getDouble("cx") * c.dpr, r.getDouble("x"), 1.5)
         assertTrue(s.els.any { it.secret && it.role == "input:password" })
     }
+
+    /** A captcha gate: Loki pings him (never solves or shows it itself), waits, and carries on once it's gone. */
+    @Test fun captchaPingsHimThenCarriesOn() {
+        BrowserAgent.handoffWaitMs = 30_000
+        try {
+            c.route("https://gate.toyshop.in/") {
+                """<html><body><h1>Just a moment</h1><p>Verify you are human</p><iframe id="cf" title="captcha" src="https://challenges.cloudflare.com/x" width="300" height="80"></iframe>
+                   <a href="#ok">Shop</a></body></html>"""
+            }
+            c.onAsk = { Thread { Thread.sleep(2_500); c.js("document.body.innerHTML='<h1>Toy shop</h1><p>Welcome back</p>';'ok'") }.start() }
+            val think = model { p, _ ->
+                if (p.contains("Welcome back")) """{"action":"done","success":true,"answer":"In: Welcome back."}"""
+                else """{"action":"wait","seconds":1}"""
+            }
+            val r = BrowserAgent.run("open https://gate.toyshop.in/ and tell me what it says", c, Mode.ASK, think)
+            assertTrue(r.answer, r.ok)
+            assertEquals(1, c.asked.size)
+            assertTrue(c.asked.toString(), c.asked[0].startsWith("Loki needs you to solve a captcha on gate.toyshop.in"))
+            assertEquals(1, c.cleared)
+            assertTrue(c.stepsSeen.toString(), c.stepsSeen.any { it.contains("waiting for you: solve a captcha") })
+        } finally { BrowserAgent.handoffWaitMs = 600_000 }
+    }
+
+    /** The model says it needs his login: ping, wait until the page moves on, carry on. */
+    @Test fun modelAskUserWaitsForHisLogin() {
+        BrowserAgent.handoffWaitMs = 30_000
+        try {
+            c.onAsk = { Thread { Thread.sleep(2_000); c.js("location.hash='#signed-in';document.body.insertAdjacentHTML('beforeend','<p>Hi Mithilesh</p>');'ok'") }.start() }
+            val think = model { p, _ ->
+                when {
+                    p.contains("Hi Mithilesh") -> """{"action":"done","success":true,"answer":"Signed in as Mithilesh."}"""
+                    else -> """{"action":"ask_user","why":"login"}"""
+                }
+            }
+            val r = BrowserAgent.run("check my orders on toyshop.in", c, Mode.ASK, think)
+            assertTrue(r.answer, r.ok)
+            assertEquals(listOf("Loki needs you to log in on toyshop.in."), c.asked)
+            assertEquals("", c.js("document.getElementById('pw').value"))
+        } finally { BrowserAgent.handoffWaitMs = 600_000 }
+    }
 }

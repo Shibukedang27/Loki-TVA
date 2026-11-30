@@ -24,7 +24,6 @@ import com.loki.agent.ui.hud.HudHeader
 import com.loki.agent.ui.hud.HudKind
 import com.loki.agent.ui.hud.HudLabel
 import com.loki.agent.ui.hud.HudPage
-import com.loki.agent.web.BrowserActivity
 
 val CONFIG_PAGES = listOf(
     "Settings" to "Owner number, reminders, model chain and keys, pins, Glyph",
@@ -76,7 +75,7 @@ fun ConfigScreen(modifier: Modifier, activity: FragmentActivity, page: String, b
         HudHeader("config // system", "CONFIG", "${CONFIG_PAGES.size} modules")
         CONFIG_PAGES.forEachIndexed { i, (name, about) ->
             HudFrame(Modifier.fillMaxWidth(), onClick = {
-                if (name == "Browser") ctx.startActivity(Intent(ctx, BrowserActivity::class.java)) else open(name)
+                if (name == "Browser") ctx.startActivity(com.loki.agent.web.Handoff.openIntent(ctx)) else open(name)
             }, pad = 12.dp) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("%02d".format(i + 1), style = Hud.mono.copy(color = Hud.Muted, fontSize = 13.sp), modifier = Modifier.width(34.dp))

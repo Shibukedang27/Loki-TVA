@@ -113,11 +113,6 @@ fun SetupScreen(modifier: Modifier, openSettings: () -> Unit, openPage: (String)
             !com.loki.agent.agent.Background.backgroundRestricted(ctx) && com.loki.agent.agent.Background.batteryUnrestricted(ctx), "Open") {
             activityLauncher.launch(com.loki.agent.agent.Background.batteryPage(ctx))
         }
-        StepRow("9. Display over other apps (lets approved pins post by themselves)", AndroidSettings.canDrawOverlays(ctx), "Open") {
-            activityLauncher.launch(
-                Intent(AndroidSettings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${ctx.packageName}"))
-            )
-        }
         StepRow("10. Notification access (job alerts from Gmail, LinkedIn, Naukri...)", NotifWatcher.enabled(ctx), "Open") {
             activityLauncher.launch(Intent(AndroidSettings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
         }
@@ -129,14 +124,15 @@ fun SetupScreen(modifier: Modifier, openSettings: () -> Unit, openPage: (String)
             com.loki.agent.voice.Speech.files(ctx).ready && settings.voiceOn, "Voice") { openPage("Voice") }
         HudCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("14. Loki Browser", style = MaterialTheme.typography.titleSmall)
+                Text("14. Loki Browser (works hidden, in the background)", style = MaterialTheme.typography.titleSmall)
                 Text(
-                    "Log in to Pinterest once here with email and password (not 'Continue with Google'). " +
-                        "Pins are posted from this login. No computer needed.",
+                    "Loki does its browser work out of sight and pings you only when it needs you (a login, QR, OTP or captcha). " +
+                        "Open it here to log in once: WhatsApp Web (\"Link with phone number\"), and Pinterest with email and password " +
+                        "(not 'Continue with Google'). No computer needed.",
                     style = MaterialTheme.typography.bodySmall
                 )
                 HudOutlineButton(onClick = {
-                    ctx.startActivity(Intent(ctx, com.loki.agent.web.BrowserActivity::class.java))
+                    ctx.startActivity(com.loki.agent.web.Handoff.openIntent(ctx))
                 }) { Text("Open Loki Browser") }
             }
         }
