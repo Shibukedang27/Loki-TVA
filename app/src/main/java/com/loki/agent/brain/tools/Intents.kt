@@ -213,6 +213,9 @@ object Intents {
 
     /** A message request, as a whatsapp_message / sms_message call. Null when it isn't one. */
     fun message(text: String): ToolCall? {
+        // any WhatsApp messaging phrasing: the deterministic parser first (WaText), the old shapes after
+        if (WaText.looksLikeMessage(text) && !Regex("""\b(sms|imessage)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text))
+            WaText.parse(text)?.let { return ToolCall("whatsapp_message", linkedMapOf("to" to it.to, "text" to it.text)) }
         var t = text.trim().replace(Regex("\\s+"), " ")
         t = LEAD.replaceFirst(t, "")
         t = PREFIX.replaceFirst(t, "")
