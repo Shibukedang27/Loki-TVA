@@ -77,3 +77,27 @@ class ProfileAndDomainsTest {
         assertNull(LoginVault.forUrl("https://github.com/session"))
     }
 }
+
+class OldActionNeverClaimedTest {
+    /** 1.7.2 on his phone: after a real send, an unrelated message got "I’ve sent the WhatsApp message to …" (curly apostrophe). */
+    @Test fun curlyApostropheClaimsAreCaught() {
+        val t = com.loki.agent.brain.tools.Guard.clean("I\u2019ve sent the WhatsApp message to Rahul.", toolRan = false, userText = "what's the weather like")
+        org.junit.Assert.assertFalse(t, t.contains("sent the WhatsApp"))
+        org.junit.Assert.assertTrue(com.loki.agent.brain.tools.Guard.claimsSent("Message\u2019s sent"))
+    }
+
+    /** The model copying the last send from history doesn't send again; it asks first. */
+    @Test fun modelRepeatingTheLastSendAsksFirst() {
+        val call = com.loki.agent.brain.tools.ToolCall("whatsapp_message", linkedMapOf("to" to "Rahul", "text" to "welcome home"))
+        com.loki.agent.brain.LastTask.store = null
+        com.loki.agent.brain.LastTask.remember(call, com.loki.agent.brain.tools.ToolResult(true, "SENT · delivered", "Sent", sent = true))
+        com.loki.agent.brain.ChatCore.pending = null
+        var ran = 0
+        val turn = com.loki.agent.brain.ChatCore.respond("how are you doing today", listOf(com.loki.agent.brain.ChatMsg("user", "how are you doing today")), "sys",
+            com.loki.agent.brain.tools.FakeToolEnv(), { com.loki.agent.brain.LlmResult.Ok("""{"tool":"whatsapp_message","args":{"to":"Rahul","text":"welcome home"}}""", "test") }) { ran++; error("must not run") }
+        org.junit.Assert.assertEquals(0, ran)
+        org.junit.Assert.assertTrue(turn.reply, turn.reply.contains("already went earlier"))
+        org.junit.Assert.assertNotNull(turn.confirm)
+        com.loki.agent.brain.LastTask.clear(); com.loki.agent.brain.ChatCore.pending = null
+    }
+}

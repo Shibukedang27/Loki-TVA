@@ -76,6 +76,26 @@ older `com.loki.app`.
 No analytics, no trackers. The only network calls are to the model and image providers you set
 up, Hugging Face for the model download, and the sites you open in Loki Browser.
 
+## New in 1.7.3: anyone can use Loki
+
+Loki no longer has one owner built in. A fresh install has no name, no phone number, no email and no keys.
+
+- **Boss profile.** It opens on first run, and once after updating from an older version. You can edit it any time in CONFIG > Profile. It asks for:
+  - your name, what Loki should call you (default "boss"), your emails, phone, username and your own WhatsApp chat name (for "message me")
+  - your city, time zone, language, and your work or study and role
+  - your goals, interests, contacts' nicknames ("mom = Amma"), your writing tone, other preferences, and things Loki must never do
+
+  All of it stays on the phone. It's used in the chat prompt, in replies (your name for "boss"), for "message me", for nicknames, in the morning brief, and as a fallback number for reminder texts.
+- **Form filling in Loki Browser.**
+  - `fill_profile` puts your name, email, phone and username into empty sign-up and login fields. It never fills password, OTP or card fields.
+  - `fill_login` fills a login you saved in the Vault, but only if you ticked "Loki may fill this login". It only fills on the exact same site, over https: `github.com` matches `github.com` and its subdomains, but never `github.com.evil.io`, look-alike names or anything a page tells it. Loki works out the site from the page's real address and checks it again inside the page.
+  - Passwords never go to the model or the log. Password, OTP and card fields show up to the model as "(filled, hidden)".
+  - OTPs, captchas and card details still go to you through Take over / I'm done / Skip, and pay and order buttons are still blocked.
+  - Saved logins you allow are copied, encrypted with a device key, so Loki can fill them in the background. Viewing logins still needs your fingerprint or screen lock.
+- **Old messages stay old.** Replies like "I've sent the WhatsApp message" written with a curly apostrophe got past the check for fake "done" claims; now they're caught. If the model tries to send the last message again in reply to a new, unrelated message, Loki asks first.
+- **Updating keeps everything:** your chats, settings and WhatsApp Web login, plus your old owner name, which moves into the profile.
+- **Privacy check:** `ApkPrivacyScanTest` scans the built APK (dex, resources, libraries) for the original developer's name, college, city, GitHub handle and email. CI fails if any of them show up.
+
 ## New in 1.7.2: WhatsApp messages go to the right person with the right words
 
 What went wrong with 1.7.1 on the phone: "send a message on whatsapp to rahul saying, welcome home mate" was read as a message to "rahul saying, welcome home" with the text "whatsapp", so nobody was found. "no no on your browser open whatsapp and search for contact rahul and text him welcome home" went to the general browser loop instead of the WhatsApp steps.

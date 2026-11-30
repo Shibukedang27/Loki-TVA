@@ -136,7 +136,8 @@ object Agent {
     fun sendToOwner(ctx: Context, text: String, tag: String): Boolean = toOwner(ctx, text, tag)
 
     private fun toOwner(ctx: Context, text: String, tag: String): Boolean {
-        val owner = settings(ctx).ownerNumber
+        // the reminder/alert number: Settings > owner number, else the phone in their Boss profile
+        val owner = settings(ctx).ownerNumber.ifBlank { com.loki.agent.profile.Profiles.load(ctx).phone }
         if (owner.isBlank()) {
             log(ctx).add(tag, "Owner number not set, not sent: $text"); return false
         }
