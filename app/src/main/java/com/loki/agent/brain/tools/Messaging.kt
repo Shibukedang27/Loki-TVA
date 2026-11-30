@@ -134,6 +134,9 @@ object WaWeb {
             say("searched \"$q\"")
             var titles = emptyList<String>()
             waitFor(b, 8_000, 700) { titles = parse(js(b, "return __wa.results()")); ContactMatch.pick(q, titles) { it }.isNotEmpty() }
+            // the list re-renders as search results arrive: wait until it holds still before picking a row
+            var stable = 0
+            waitFor(b, 3_000, 400) { val now = parse(js(b, "return __wa.results()")); if (now == titles) stable++ else { stable = 0; titles = now }; stable >= 1 }
             val picks = if (self) titles.filter { it.contains("(You)", true) || it.equals("You", true) }.ifEmpty { ContactMatch.pick(q, titles) { it } }
                 else ContactMatch.pick(q, titles) { it }.let { p -> if (p.size > 1) p.filter { !it.contains("(You)") }.ifEmpty { p } else p }
             when {
@@ -141,18 +144,31 @@ object WaWeb {
                 picks.size > 1 -> return WaOutcome.Ambiguous(picks.take(5))
             }
             chat = picks.first()
+            fun opened() = js(b, "return __wa.opened(${PageJs.q(chat)})") == "y"
+            // 1) row-level pointer/mouse events on the row, 2) ArrowDown+Enter from the search box, 3) a native tap
             val pr = js(b, "return __wa.pick(${PageJs.q(chat)})") ?: "nf"
-            if (pr == "nf" || pr.startsWith("err:")) return WaOutcome.Failed("couldn't click the chat with $chat")
+            if (pr == "nf" || pr.startsWith("err:")) return WaOutcome.Failed("couldn't find the row for $chat to open it")
             say("opening chat $chat")
-            if (!waitFor(b, 8_000) { js(b, "return __wa.compose()") == "y" }) {
-                val p = obj(pr); b.tap(p.optInt("x"), p.optInt("y")); say("tapped the chat row")
-                if (!waitFor(b, 10_000) { js(b, "return __wa.compose()") == "y" }) return WaOutcome.Failed("the chat with $chat didn't open (no message box showed up)")
+            if (!waitFor(b, 4_000) { opened() }) {
+                val k = js(b, "return __wa.keyPick(${PageJs.q(chat)})")
+                say("row didn't open; tried arrow keys + Enter ($k)")
+                if (!waitFor(b, 4_000) { opened() }) {
+                    val p = obj(js(b, "return __wa.pick(${PageJs.q(chat)})") ?: pr)
+                    b.tap(p.optInt("x"), p.optInt("y")); say("tapped the chat row")
+                    if (!waitFor(b, 8_000) { opened() }) {
+                        val h = js(b, "return __wa.header()").orEmpty()
+                        return WaOutcome.Failed(if (js(b, "return __wa.compose()") == "y" && h.isNotBlank()) "a different chat opened ($h), not $chat, so I stopped"
+                            else "the chat with $chat didn't open (no message box showed up)")
+                    }
+                }
             }
             say("chat $chat is open")
         }
         val how = typeCompose(b, text, log) ?: return WaOutcome.Failed("couldn't type into the message box (${log.lastOrNull() ?: ""})")
         log += "typed with $how"
         say("typed \"${text.take(40)}\"")
+        if (number == null && js(b, "return __wa.opened(${PageJs.q(chat)})") != "y")
+            return WaOutcome.Failed("the open chat isn't $chat any more (header says \"${js(b, "return __wa.header()").orEmpty()}\"), so I didn't send")
         if (!send) return WaOutcome.Ready(chat, text)
         return pressSend(b, chat, text, log)
     }

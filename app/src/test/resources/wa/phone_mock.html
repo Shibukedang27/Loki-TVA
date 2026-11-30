@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<!-- WhatsApp Web as the hidden browser gets it on his phone (412x915 css px, DPR 2.625), modelled on the
+     late-2026 DOM: one pane at a time; #side with the Lexical search box (role=textbox,
+     aria-label "Search input textbox", data-tab=3) and #pane-side holding a role=grid "Chat list" of
+     role=listitem rows; a chat is #main with a header (name in span[dir=auto], no title attribute) and a
+     footer whose Lexical compose box is div[contenteditable][role=textbox][aria-label="Type a message"][data-tab=10].
+     The things that broke 1.7.1 on purpose:
+       - rows open ONLY on a row-level mousedown (like WhatsApp's own handler); a bare .click() does nothing
+       - arrow keys: ArrowDown in the search box focuses the first row, Enter on a focused row opens it
+       - results come in 350 ms after typing (debounced search)
+       - #main keeps a decoy "Search within chat" editable in its header, and #side's search box stays in the DOM
+     Options (window.WA_OPT or the hash):
+       stale=<text>   the search box already holds text from last time
+       keysonly=1     rows ignore mouse events entirely (only ArrowDown+Enter opens them)
+       offline=1      bubbles stay on the clock -->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>WhatsApp</title>
+<!--LEXICAL_HERE-->
+<style>
+ body{margin:0;font-family:sans-serif} #app{height:100vh;display:flex;flex-direction:column}
+ .two{display:flex;flex-direction:column;height:100%} #side,#main{display:flex;flex-direction:column;height:100%;width:100%}
+ .hidden{display:none!important} header{display:flex;gap:8px;padding:8px 12px;background:#f0f2f5;align-items:center;min-height:44px}
+ #pane-side{flex:1;overflow-y:auto} [role=listitem]{height:72px;border-bottom:1px solid #e9edef}
+ [role=listitem] > div{height:100%;display:flex;align-items:center;padding:0 12px;cursor:pointer}
+ [role=listitem] > div:focus{background:#f5f6f6;outline:none}
+ .srch{padding:6px 12px} .ed{min-height:22px;padding:8px 10px;border-radius:8px;background:#f0f2f5;outline:none}
+ .msgs{flex:1;overflow:auto;padding:8px} footer{display:flex;padding:6px 8px;gap:6px;align-items:flex-end;background:#f0f2f5}
+ footer .wrap{flex:1} .message-out,.message-in{margin:4px 0;padding:6px 8px;border-radius:8px;max-width:75%}
+ .message-out{background:#d9fdd3;margin-left:auto} .message-in{background:#fff}
+ button{min-width:40px;min-height:40px;border:0;background:none} [data-icon]{display:inline-block;width:24px;height:24px}
+</style></head>
+<body><div id="app"></div>
+<script>
+(function(){
+ var opt={}; (window.WA_OPT!=null?window.WA_OPT:location.hash.replace(/^#/,'')).split('&').forEach(function(kv){ if(!kv) return; var p=kv.split('='); opt[p[0]]=decodeURIComponent(p[1]||''); });
+ var CHATS=['Mithilesh Kodali (You)','Mithilesh','Mithila Rao','Amma','Rahul College','Project Group','Akhil'];
+ var history={}; CHATS.forEach(function(c){history[c]=[{t:'hey',out:false}]});
+ window.__sent=[]; window.__events=[]; var current=null, seq=0;
+ var app=document.getElementById('app');
+ function el(tag,attrs,kids){var e=document.createElement(tag);for(var k in attrs||{}){if(k==='text')e.textContent=attrs[k];else e.setAttribute(k,attrs[k]);}(kids||[]).forEach(function(c){e.appendChild(c)});return e;}
+ function lexical(attrs,onChange,onEnter){
+  var n=el('div',Object.assign({contenteditable:'true',role:'textbox','class':'ed',spellcheck:'true','data-lexical-editor':'true'},attrs));
+  var lx=window.LexicalMock.create(n,onChange,onEnter);
+  return {node:n,get:lx.get,set:function(v){lx.set(v)}};
+ }
+ var two=el('div',{'class':'two'}); app.appendChild(two);
+ var side=el('div',{id:'side'}), pane=el('div',{id:'pane-side'}), main=el('div',{id:'main','class':'hidden'});
+ side.appendChild(el('header',{},[el('h1',{text:'Chats',style:'font-size:20px;margin:0'})]));
+ var timer=null;
+ var search=lexical({'aria-label':'Search input textbox','aria-placeholder':'Search or start a new chat','data-tab':'3','title':'Search input textbox'},
+  function(q){ clearTimeout(timer); timer=setTimeout(function(){renderList(q)},350); });
+ search.node.addEventListener('keydown',function(ev){ if(ev.key==='ArrowDown'){ ev.preventDefault(); var r=pane.querySelector('[role=listitem] > div'); if(r) r.focus(); } });
+ side.appendChild(el('div',{'class':'srch'},[search.node])); side.appendChild(pane);
+ two.appendChild(side); two.appendChild(main);
+
+ function renderList(q){
+  pane.innerHTML='';
+  var ql=(q||'').toLowerCase().trim();
+  var grid=el('div',{role:'grid','aria-label':ql?'Search results.':'Chat list','aria-rowcount':String(CHATS.length)});
+  CHATS.filter(function(c){return !ql||c.toLowerCase().indexOf(ql)>=0}).forEach(function(c,i){
+   var name=el('span',{dir:'auto',title:c,'class':'x1iyjqo2',text:c});
+   var inner=el('div',{tabindex:'-1','aria-selected':'false',role:'row'},[el('div',{role:'gridcell','aria-colindex':'2'},[el('div',{},[name]),el('div',{},[el('span',{text:(history[c].slice(-1)[0]||{}).t||''})])])]);
+   var li=el('div',{role:'listitem',style:'transform:translateY('+0+'px)'},[inner]);
+   /* WhatsApp opens a chat on mousedown at the row level; click alone does nothing */
+   inner.addEventListener('mousedown',function(ev){ window.__events.push('mousedown:'+c); if(opt.keysonly) return; if(ev.button===0) openChat(c); });
+   inner.addEventListener('keydown',function(ev){ if(ev.key==='Enter'){ window.__events.push('enter:'+c); openChat(c); }
+     if(ev.key==='ArrowDown'){ var n=li.nextElementSibling; if(n) n.firstChild.focus(); ev.preventDefault(); } });
+   grid.appendChild(li);
+  });
+  pane.appendChild(grid);
+ }
+
+ var compose=null;
+ function bubble(m){
+  var text=el('span',{'class':'selectable-text copyable-text',dir:'ltr'},[el('span',{text:m.t})]);
+  var cp=el('div',{'class':'copyable-text','data-pre-plain-text':'[12:17 pm, 30/11/2026] '+(m.out?'Mithilesh Kodali':current)+': '},[text]);
+  var kids=[cp];
+  if(m.out){ var ic=m.st==='pending'?'msg-time':m.st==='sent'?'msg-check':m.st==='read'?'msg-dblcheck-ack':'msg-dblcheck';
+   var lab=m.st==='pending'?' Pending ':m.st==='sent'?' Sent ':m.st==='read'?' Read ':' Delivered ';
+   kids.push(el('span',{'data-icon':ic,'aria-label':lab})); }
+  var wrap=el('div',{'data-id':(m.out?'true':'false')+'_919999999999@c.us_3EB0'+(m.id||seq++)},[el('div',{'class':m.out?'message-out':'message-in'},kids)]);
+  return el('div',{role:'row'},[wrap]);
+ }
+ function renderMsgs(box){ box.innerHTML=''; history[current].forEach(function(m){box.appendChild(bubble(m))}); }
+
+ function openChat(c){
+  current=c; main.innerHTML='';
+  var back=el('div',{role:'button','aria-label':'Back',tabindex:'0'},[el('span',{'data-icon':'wds-ic-arrow-back'})]);
+  back.addEventListener('click',function(){ closeChat(); });
+  var inChat=lexical({'aria-label':'Search…','aria-placeholder':'Search…','data-tab':'4','class':'ed hidden-ish',style:'width:60px'},function(){});
+  var head=el('header',{},[back,el('div',{role:'button',title:'Profile details'},[el('div',{},[el('span',{dir:'auto','class':'x1iyjqo2',text:c})])]),inChat.node]);
+  var box=el('div',{'class':'msgs',role:'application'});
+  var sendBtn=el('button',{'aria-label':'Send','data-tab':'11','class':'hidden'},[el('span',{'data-icon':'wds-ic-send-filled'})]);
+  var mic=el('button',{'aria-label':'Voice message'},[el('span',{'data-icon':'ptt'})]);
+  compose=lexical({'aria-label':'Type a message','aria-placeholder':'Type a message','data-tab':'10','aria-autocomplete':'list'},
+   function(v){ sendBtn.classList.toggle('hidden',!v.trim()); mic.classList.toggle('hidden',!!v.trim()); },function(){ send(); });
+  function send(){ var v=compose.get().trim(); if(!v) return; var m={t:v,out:true,st:'pending',id:String(++seq)}; history[current].push(m); window.__sent.push({to:current,text:v}); compose.set(''); renderMsgs(box);
+   if(!opt.offline){ setTimeout(function(){m.st='sent';renderMsgs(box)},600); setTimeout(function(){m.st='delivered';renderMsgs(box)},1200); } }
+  sendBtn.addEventListener('click',send);
+  main.appendChild(head); main.appendChild(box); main.appendChild(el('footer',{},[el('div',{'class':'wrap'},[compose.node]),sendBtn,mic]));
+  renderMsgs(box);
+  side.classList.add('hidden'); main.classList.remove('hidden');
+ }
+ window.__composeModel=function(){ return compose?compose.get():null; };
+ window.__open=function(){ return current; };
+ function closeChat(){ current=null; compose=null; main.innerHTML=''; main.classList.add('hidden'); side.classList.remove('hidden'); }
+ renderList('');
+ if(opt.stale) setTimeout(function(){ search.node.focus(); setTimeout(function(){ var r=document.createRange(); r.selectNodeContents(search.node); r.collapse(false); var s=getSelection(); s.removeAllRanges(); s.addRange(r);
+  document.execCommand('insertText',false,opt.stale); window.__staleSet=search.get(); search.node.blur(); },50); },50);
+})();
+</script></body></html>

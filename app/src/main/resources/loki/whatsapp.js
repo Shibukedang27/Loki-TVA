@@ -24,12 +24,14 @@ if (!window.__wa) window.__wa = (function () {
     '[contenteditable="true"][aria-placeholder^="Type a message"]', 'footer [contenteditable="true"][role=textbox]',
     'footer [contenteditable="true"]', '#main [role=textbox][contenteditable="true"]'];
   function compose() {
+    var main = visq('#main')[0];
+    function ok(e) { return !isSearch(e) && !L.secret(e) && !e.closest('#side') && !e.closest('header') && (!main || !!e.closest('#main footer')); }
     for (var i = 0; i < COMPOSE.length; i++) {
-      var c = visq(COMPOSE[i]).filter(function (e) { return !isSearch(e) && !L.secret(e); });
+      var c = visq(COMPOSE[i]).filter(ok);
       if (c.length) return c[c.length - 1];
     }
     // structural fallback: the lowest editable on screen that isn't the search box
-    var all = editables().filter(function (e) { return !isSearch(e) && !L.secret(e); });
+    var all = editables().filter(ok);
     all.sort(function (a, b) { return b.getBoundingClientRect().top - a.getBoundingClientRect().top; });
     return all[0] || null;
   }
@@ -71,21 +73,51 @@ if (!window.__wa) window.__wa = (function () {
     rows().forEach(function (r) { var t = titleOf(r); if (t && seen.indexOf(t) < 0) { seen.push(t); out.push(t); } });
     return JSON.stringify(out.slice(0, 20));
   }
+  function rowOf(title) { return rows().filter(function (r) { return titleOf(r) === title; })[0] || null; }
+  /* Opens a chat row the way a finger does: pointer/mouse down+up+click on the deepest element under the row's
+     centre, so the events bubble through the row's own handler (WhatsApp opens on a row-level mousedown). */
   function pick(title) {
-    var row = rows().filter(function (r) { return titleOf(r) === title; })[0];
+    var row = rowOf(title);
     if (!row) return 'nf';
-    var p = L.point(row); L.fire(row, p.cx, p.cy);
+    var p = L.point(row);
+    var t = document.elementFromPoint(p.cx, p.cy);
+    if (!t || !row.contains(t)) t = row.querySelector('span[title]') || row;
+    L.fire(t, p.cx, p.cy);
     return JSON.stringify({ ok: true, x: p.x, y: p.y });
   }
+  /* Fallback: ArrowDown from the search box into the list, down to the row, then Enter (WhatsApp's keyboard path). */
+  function keyPick(title) {
+    var b = box(); if (!b) return 'nobox';
+    b.focus(); L.key('ArrowDown');
+    for (var i = 0; i < 25; i++) {
+      var a = document.activeElement;
+      if (a && a !== b) {
+        var r = a.closest('[role=listitem],[role=row]') || a;
+        if (titleOf(r) === title || titleOf(a) === title) { L.key('Enter'); return 'ok'; }
+      }
+      L.key('ArrowDown');
+    }
+    return 'nf';
+  }
+  function same(a, b) {
+    function n(x) { return (x || '').toLowerCase().replace(/\(you\)/g, '').replace(/[^\p{L}\p{N} ]/gu, '').replace(/\s+/g, ' ').trim(); }
+    a = n(a); b = n(b); return !!a && !!b && (a === b || a.indexOf(b) === 0 || b.indexOf(a) === 0);
+  }
+  /* the open chat's name, from the #main header (name span, not the "Profile details" button title) */
   function header() {
-    var h = visq('#main header span[title],#main header [dir=auto],header [title]').filter(function (e) { return !e.closest('#side'); });
-    if (h.length) return h[0].getAttribute('title') || L.label(h[0]).text;
+    var sels = ['#main header span[dir=auto]', '#main header span[title]', 'header span[dir=auto]', 'header span[title]'];
+    for (var i = 0; i < sels.length; i++) {
+      var h = visq(sels[i]).filter(function (e) { return !e.closest('#side') && !e.closest('[contenteditable]'); })
+        .map(function (e) { return (e.getAttribute('title') || e.innerText || '').trim(); }).filter(function (t) { return t && t.length < 80; });
+      if (h.length) return h[0];
+    }
     var c = compose(); if (!c) return '';
-    // narrow layout: the header is the top bar of the pane holding the compose box
-    var pane = c; for (var i = 0; i < 12 && pane.parentElement; i++) pane = pane.parentElement;
+    var pane = c; for (var j = 0; j < 12 && pane.parentElement; j++) pane = pane.parentElement;
     var hh = visq('header span[title],header [dir=auto]', pane);
     return hh.length ? (hh[0].getAttribute('title') || L.label(hh[0]).text) : '';
   }
+  /* the chat with [title] is open: its name in the header and a message box under it */
+  function opened(title) { return compose() && same(header(), title) ? 'y' : 'n'; }
   function back() {
     var b = visq('[aria-label="Back"],[data-icon="back"],[data-icon="wds-ic-arrow-back"],[data-icon="arrow-back"]');
     if (!b.length) return 'nobtn';
@@ -139,7 +171,7 @@ if (!window.__wa) window.__wa = (function () {
     return (t.indexOf('phone number shared via url is invalid') >= 0 || t.indexOf("isn't on whatsapp") >= 0) ? 'yes' : 'no';
   }
   return { state: state, box: function () { return box() ? 'y' : 'n'; }, compose: function () { return compose() ? 'y' : 'n'; }, search: search,
-    results: results, pick: pick, header: header, back: back, text: text, send: send, count: count, last: last, invalid: invalid,
+    results: results, pick: pick, keyPick: keyPick, opened: opened, same: function (a, b) { return same(a, b) ? 'y' : 'n'; }, header: header, back: back, text: text, send: send, count: count, last: last, invalid: invalid,
     composeEl: compose, composeInfo: composeInfo,
     hasSend: function () { return sendBtn() ? 'y' : 'n'; },
     boxText: function () { var b = box(); return b ? (b.isContentEditable ? b.innerText : b.value || '').replace(/\s+/g, ' ').trim() : ''; },
