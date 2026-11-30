@@ -207,6 +207,7 @@ waits while he does it, then you carry on. If an action did nothing, try another
         }
         var nullSnaps = 0; var invalid = 0; var lastSig = ""; var repeats = 0; var blocked = 0
         while (st.step < maxSteps) {
+            com.loki.agent.bots.TaskProgress.step(st.step)
             settle(b)
             val snap = parseSnap(b.js(PageJs.call("return __lk.snap(150)")))
             if (snap == null) {

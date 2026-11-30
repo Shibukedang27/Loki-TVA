@@ -17,11 +17,11 @@ object BotScope {
     val KNOWN: Set<String> get() = (ToolRunner.ALL + Bot.HANDOFF + GAME).toSet()
 
     fun clean(tools: Set<String>, main: Boolean): Set<String> =
-        tools.filter { it in KNOWN && (main || it != Bot.HANDOFF) }.toSet()
+        tools.filter { it in KNOWN }.toSet()
 
-    /** The main bot with no list set gets every chat tool plus handoff. Others get exactly their list. */
+    /** The main bot with no list set gets every chat tool. Every bot can ask the others (handoff, capped hops). */
     fun effective(bot: Bot): Set<String> =
-        if (bot.main && bot.tools.isEmpty()) (ToolRunner.ALL + Bot.HANDOFF).toSet() else clean(bot.tools, bot.main)
+        (if (bot.main && bot.tools.isEmpty()) ToolRunner.ALL.toSet() else clean(bot.tools, bot.main)) + Bot.HANDOFF
 
     fun allowed(bot: Bot, tool: String) = tool in effective(bot)
 }
@@ -30,9 +30,9 @@ object BotScope {
 object BotPrompt {
     fun handoffSpec(main: Bot, others: List<Bot>): String {
         if (!BotScope.allowed(main, Bot.HANDOFF)) return ""
-        val list = others.filter { !it.main && it.enabled }
+        val list = others.filter { it.id != main.id && it.enabled }
         if (list.isEmpty()) return ""
-        return "handoff(bot, task)  - give a task to another bot and get its answer. Bots: " +
+        return "handoff(bot, task)  - ask another bot on your team to do a task and get its answer (only when it fits that bot better). Bots: " +
             list.joinToString("; ") { "${it.id} (${it.name}: ${it.persona.take(60)})" }
     }
 }
@@ -54,7 +54,11 @@ class BotRunner(
     private val game: ((Bot, Map<String, String>) -> ToolResult)? = null,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
-    companion object { const val MAX_DEPTH = 1 }
+    companion object {
+        /** Bot -> bot -> bot at most, so a chain can't burn API calls. */
+        const val MAX_DEPTH = 2
+        private val chain = ThreadLocal<MutableSet<String>>()
+    }
 
     /** [history] = the conversation to send (defaults to the bot's own saved chat plus this message). */
     fun respond(bot: Bot, userText: String, depth: Int = 0, saveHistory: Boolean = true, history: List<ChatMsg>? = null): ChatTurn {
@@ -99,14 +103,20 @@ class BotRunner(
     }
 
     private fun handoff(from: Bot, call: ToolCall, depth: Int): ToolResult {
-        if (depth >= MAX_DEPTH) return ToolResult(false, "NO · nested handoff", "Bots can't pass a task on again; I stopped here.")
+        if (depth >= MAX_DEPTH) return ToolResult(false, "NO · max hops", "That's as far as bots can pass a task along ($MAX_DEPTH hops); I stopped here.")
         val key = call.args["bot"]?.trim()?.lowercase() ?: ""
         val task = call.args["task"]?.trim()?.takeIf { it.isNotEmpty() } ?: return ToolResult(false, "BAD ARGS · task", "I didn't catch the task to hand off.")
         val target = store.all().firstOrNull { it.id == key || it.name.lowercase() == key }
             ?: return ToolResult(false, "NO BOT · $key", "There's no bot called \"$key\".")
-        if (target.id == from.id || target.main) return ToolResult(false, "NO · self", "A bot can't hand a task to itself.")
+        if (target.id == from.id) return ToolResult(false, "NO · self", "A bot can't hand a task to itself.")
         if (!target.enabled) return ToolResult(false, "OFF · ${target.name}", "${target.name} is switched off.")
-        val turn = respond(target, "[task from ${from.name}] $task", depth + 1)
+        val seen = chain.get() ?: mutableSetOf<String>().also { chain.set(it) }
+        if (depth == 0) { seen.clear(); seen += from.id }
+        if (target.id in seen) return ToolResult(false, "NO · loop", "${target.name} is already working on this chain, so I didn't pass it back.")
+        seen += target.id
+        TaskProgress.bump()
+        val turn = try { respond(target, "[task from ${from.name}] $task", depth + 1) } finally { if (depth == 0) seen.clear() }
+        try { store.appendTeam(TeamMsg(clock(), from.name, target.name, task, turn.reply, !turn.failed && (turn.tool?.ok ?: true))) } catch (e: Exception) {}
         val ok = !turn.failed && (turn.tool?.ok ?: true)
         val lines = buildList {
             turn.tool?.let { add("${target.name} › ${it.call} · ${if (it.ok) "✓" else "✕"} ${it.status}") }

@@ -48,7 +48,7 @@ class BotsTest {
         val edited = store.get("pin-maker")!!
         assertEquals("Pins!", edited.name)
         assertEquals(Bot.MAX_CAP, edited.dailyCap)
-        assertFalse("handoff" in edited.tools)       // only the main bot hands off
+        assertTrue(BotScope.allowed(edited, "handoff"))   // 1.7.5: every bot can ask the team (hops capped)
         assertFalse("rm_rf" in edited.tools)
         assertEquals("", edited.schedule)              // too frequent -> dropped
         val copy = store.clone("pin-maker")!!
@@ -77,7 +77,7 @@ class BotsTest {
         assertTrue(BotScope.allowed(shop, "browser_task"))
         assertFalse(BotScope.allowed(shop, "compare_prices"))
         assertFalse(BotScope.allowed(shop, "post_next_pin"))
-        assertFalse(BotScope.allowed(shop, "handoff"))
+        assertTrue(BotScope.allowed(shop, "handoff"))
         assertTrue(BotScope.allowed(store.main(), "handoff"))
         assertTrue(BotScope.allowed(store.main(), "add_reminder"))
         assertFalse(BotScope.allowed(store.main(), BotScope.GAME))
@@ -123,8 +123,8 @@ class BotsTest {
         assertTrue(h("friday").status.startsWith("NO"))
         val off = store.create(BotTemplates.byKey("study")!!.copy(enabled = false))
         assertTrue(h(off.id).status.startsWith("OFF"))
-        // nested handoff is blocked
-        assertTrue(r.tool(store.main(), com.loki.agent.brain.tools.ToolCall("handoff", mapOf("bot" to "x", "task" to "y")), depth = 1).status.contains("nested"))
+        // too many hops are blocked
+        assertTrue(r.tool(store.main(), com.loki.agent.brain.tools.ToolCall("handoff", mapOf("bot" to "x", "task" to "y")), depth = BotRunner.MAX_DEPTH).status.contains("max hops"))
     }
 
     @Test fun botsCantFakeOrdersEither() {
@@ -177,7 +177,8 @@ class BotsTest {
         val s = BotPrompt.handoffSpec(store.main(), store.all())
         assertTrue(s.contains("job-watcher"))
         assertFalse(s.contains("study-buddy"))
-        assertEquals("", BotPrompt.handoffSpec(store.get("job-watcher")!!, store.all()))
+        val jw = BotPrompt.handoffSpec(store.get("job-watcher")!!, store.all())
+        assertTrue(jw.contains("friday") && !jw.contains("job-watcher (") && !jw.contains("study-buddy"))
     }
 
     private fun at(h: Int, m: Int) = LocalDateTime.of(2026, 11, 30, h, m).atZone(zone).toInstant().toEpochMilli()

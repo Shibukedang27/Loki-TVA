@@ -65,11 +65,13 @@ fun BotsScreen(modifier: Modifier, startBot: String? = null) {
     val store = remember { BotStore(File(ctx.filesDir, "bots")) }
     var tick by remember { mutableIntStateOf(0) }
     var editing by remember { mutableStateOf<Bot?>(null) }
-    var chatting by remember { mutableStateOf(startBot?.let { store.get(it) }) }
+    var chatting by remember(startBot) { mutableStateOf(startBot?.takeIf { it != "team" }?.let { store.get(it) }) }
     var audit by remember { mutableStateOf(false) }
+    var team by remember(startBot) { mutableStateOf(startBot == "team") }
     when {
+        team -> { BackHandler { team = false }; TeamThread(modifier) { team = false }; return }
         editing != null -> { BackHandler { editing = null }; BotEditor(modifier, store, editing!!) { editing = null; tick++ }; return }
-        chatting != null -> { BackHandler { chatting = null }; BotChat(modifier, chatting!!) { chatting = null }; return }
+        chatting != null -> { BackHandler { chatting = null }; AgentChat(modifier, chatting!!, back = { chatting = null }, openTeam = { team = true }); return }
         audit -> { BackHandler { audit = false }; AuditView(modifier, store) { audit = false }; return }
     }
     val zone = ZoneId.systemDefault()

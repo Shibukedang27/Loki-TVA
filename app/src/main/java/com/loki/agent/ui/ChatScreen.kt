@@ -129,7 +129,11 @@ fun ChatScreen(modifier: Modifier) {
         scope.launch {
             val turn = try {
                 withContext(Dispatchers.IO) {
-                    ChatAgent.respond(ctx, ChatHistory.asMessages(), ProviderId.entries.firstOrNull { it.name == provider }, withSchedule)
+                    // "@job watcher find internships" goes to that bot, which answers here with its own name
+                    val host = if (text.trimStart().startsWith("@")) com.loki.agent.bots.BotHost(ctx) else null
+                    val m = host?.let { com.loki.agent.bots.BotMention.parse(text, it.store.all()) }
+                    if (host != null && m != null) host.runner.respond(m.first, m.second.ifBlank { "Hi, what are you up to?" }).let { it.copy(reply = "${m.first.glyph} ${m.first.name}: ${it.reply}") }
+                    else ChatAgent.respond(ctx, ChatHistory.asMessages(), ProviderId.entries.firstOrNull { it.name == provider }, withSchedule)
                 }
             } finally { Glyph.pulse(ctx, false) }
             items += ChatItem("assistant", turn.reply, turn.tool, turn.note, fresh = true, confirm = turn.confirm, ask = turn.ask)
@@ -236,6 +240,11 @@ fun ChatScreen(modifier: Modifier) {
             }
         }
         if (status.isNotEmpty()) HudLabel(status, Modifier.padding(top = 4.dp), size = 10.sp)
+        // bot picker: tap a bot to address it (@name ...)
+        val pickBots = remember { try { com.loki.agent.bots.BotStore(java.io.File(ctx.filesDir, "bots")).all().filter { it.enabled && !it.main } } catch (e: Exception) { emptyList() } }
+        if (pickBots.isNotEmpty()) Row(Modifier.padding(top = 6.dp).horizontalScroll(androidx.compose.foundation.rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            pickBots.forEach { b -> HudBtn("@" + b.name.lowercase(), kind = HudKind.Ghost) { input = "@${b.name.lowercase()} " + (if (input.startsWith("@")) input.substringAfter(' ', "") else input) } }
+        }
         Row(Modifier.padding(vertical = 8.dp).height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
             HudInput(input, { input = it }, Modifier.weight(1f), hint = "_", enabled = true)
             HudBtn("send", Modifier.padding(start = 8.dp).fillMaxHeight(), kind = HudKind.Red, enabled = !busy && input.isNotBlank()) {

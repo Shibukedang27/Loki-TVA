@@ -78,7 +78,9 @@ fun LokiRoot(activity: FragmentActivity, start: Tab = Tab.Home, startPage: Strin
     }
     var tab by rememberSaveable { mutableStateOf(start) }
     var page by rememberSaveable { mutableStateOf(startPage) }
-    val openPage: (String) -> Unit = { page = it; tab = Tab.Config }
+    var botSel by rememberSaveable { mutableStateOf<String?>(null) }
+    // "Bot:<id>" opens that bot's chat (from the Home card), "Bot:team" the team thread
+    val openPage: (String) -> Unit = { p -> if (p.startsWith("Bot:")) { botSel = p.removePrefix("Bot:"); page = "Bots" } else { botSel = null; page = p }; tab = Tab.Config }
     if (tab != Tab.Home && page.isEmpty()) BackHandler { tab = Tab.Home }
     Box(Modifier.fillMaxSize().background(Hud.Black)) {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
@@ -89,7 +91,7 @@ fun LokiRoot(activity: FragmentActivity, start: Tab = Tab.Home, startPage: Strin
                     Tab.Home -> HomeScreen(m, openChat = { tab = Tab.Chat }, openPins = { tab = Tab.Pins }, openPage = openPage)
                     Tab.Chat -> ChatScreen(m)
                     Tab.Pins -> PinsScreen(m)
-                    Tab.Config -> ConfigScreen(m, activity, page, startBot) { page = it }
+                    Tab.Config -> ConfigScreen(m, activity, page, botSel ?: startBot) { page = it }
                 }
             }
             HudNav(tab) { t -> if (t == Tab.Config && tab == Tab.Config) page = ""; tab = t }

@@ -132,6 +132,26 @@ class BotStore(private val dir: File, private val clock: () -> Long = System::cu
         File(botDir(id), "memory.json").writeText(JSONArray(all).toString())
     }
 
+    // ---- team thread: bots asking each other ----
+
+    @Synchronized
+    fun appendTeam(m: TeamMsg) {
+        val f = File(dir, "team.json")
+        val all = (team() + m).takeLast(300)
+        val a = JSONArray(); all.forEach { a.put(JSONObject().put("at", it.at).put("from", it.from).put("to", it.to).put("task", it.task).put("reply", it.reply).put("ok", it.ok)) }
+        dir.mkdirs(); f.writeText(a.toString())
+    }
+
+    @Synchronized
+    fun team(): List<TeamMsg> {
+        val f = File(dir, "team.json")
+        if (!f.exists()) return emptyList()
+        return try {
+            JSONArray(f.readText()).let { a -> (0 until a.length()).map { a.getJSONObject(it).let { o ->
+                TeamMsg(o.getLong("at"), o.getString("from"), o.getString("to"), o.getString("task"), o.getString("reply"), o.optBoolean("ok")) } } }
+        } catch (e: Exception) { emptyList() }
+    }
+
     // ---- audit + caps ----
 
     @Synchronized

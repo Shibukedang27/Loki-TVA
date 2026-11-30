@@ -1,5 +1,6 @@
 package com.loki.agent.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -38,7 +39,7 @@ import java.io.File
 
 /** Home card: every bot with an on/off switch, and Add bot right here. */
 @Composable
-fun ActiveBotsCard() {
+fun ActiveBotsCard(open: (String) -> Unit = {}) {
     val ctx = LocalContext.current.applicationContext
     val store = remember { BotStore(File(ctx.filesDir, "bots")) }
     val scope = rememberCoroutineScope()
@@ -49,12 +50,14 @@ fun ActiveBotsCard() {
     HudFrame(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             HudLabel("active bots · ${bots.count { it.enabled }}/${bots.size}", Modifier.weight(1f))
+            HudBtn("team", Modifier.padding(end = 6.dp)) { open("Bot:team") }
             HudBtn("+ add bot", kind = HudKind.Red) { adding = true }
         }
         Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (bots.isEmpty()) HudLabel("no bots yet")
+            else HudLabel("tap a bot to chat · or type @name in the main chat", size = 10.sp)
             bots.forEach { b ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().clickable { open("Bot:" + b.id) }.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("${b.glyph} ${b.name}".take(28), style = Hud.mono.copy(color = if (b.enabled) Hud.Fg else Hud.Muted, fontSize = 13.sp), modifier = Modifier.weight(1f))
                     HudLabel(if (b.enabled) "on" else "off", Modifier.padding(end = 8.dp), color = if (b.enabled) Hud.RedText else Hud.Muted)
                     HudSwitch(b.enabled, { on ->
