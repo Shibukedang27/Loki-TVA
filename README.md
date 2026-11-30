@@ -76,6 +76,27 @@ older `com.loki.app`.
 No analytics, no trackers. The only network calls are to the model and image providers you set
 up, Hugging Face for the model download, and the sites you open in Loki Browser.
 
+## New in 1.7.2: WhatsApp messages go to the right person with the right words
+
+What went wrong with 1.7.1 on the phone: "send a message on whatsapp to mithilesh saying, welcome home mate" was read as a message to "mithilesh saying, welcome home" with the text "whatsapp", so nobody was found. "no no on your browser open whatsapp and search for contact mithilesh and text him welcome home" went to the general browser loop instead of the WhatsApp steps.
+
+- New message parser (`WaText`). It handles "saying", "that", "with", "telling him", commas, "to X: msg", "msg to X", "send X a message ...", "search for X and text him ...", "say/wish ... to X" and greetings. It keeps the words exactly as you said them, so "mate" stays in "welcome home mate".
+- Anything that asks to message someone on WhatsApp goes to the WhatsApp steps. The model is only used if those steps can't handle it.
+- WhatsApp steps:
+  - clear the old search text first
+  - wait until the search results stop changing
+  - open the chat with a row-level tap (pointer and mouse events on the row itself), falling back to ArrowDown + Enter and then a real tap
+  - check the chat header shows the right name, both before typing and before sending
+  - only use the message box in the open chat's footer, never the search box
+- Browser loop:
+  - marks each text box as SEARCH-BOX or MESSAGE-BOX
+  - if the same step is asked for a third time in a row, skips it and makes the model plan a different way; stops after three of those
+- Real taps are rescaled when the hidden view's size doesn't match the page's pixel ratio, and a view that hasn't been laid out gets the phone's size first.
+- Tests:
+  - a new WhatsApp Web mock in the phone layout (real Lexical, rows that only open on a row mousedown, delayed search results, stale search text, a decoy box in the chat header)
+  - run in headless Chrome at 412x915 with pixel ratio 2.625 (Nothing Phone 2)
+  - both of the messages above plus 22 other phrasings, from what you type to the sent message bubble
+
 ## New in 1.7.1: the browser works hidden, in the background
 
 What happened on the phone with 1.7 (Bypass on): "yeah mate can you send a message on whatsapp on your browser to mithilesh which greets him welcome to India" opened WhatsApp Web, searched, opened the chat with MITHILESH, then stopped with "couldn't type into the message box". After that, "don't open you just do it in background redo the task" got a plain "Boss, what do you need?".
