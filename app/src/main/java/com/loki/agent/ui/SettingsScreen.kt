@@ -121,7 +121,7 @@ fun SettingsScreen(modifier: Modifier, openPage: (String) -> Unit = {}) {
         if (Settings.parseTime(brief) == null || Settings.parseTime(summaryAt) == null) {
             Toast.makeText(ctx, "Times must look like 07:00", Toast.LENGTH_SHORT).show(); return false
         }
-        s.ownerNumber = owner; s.ownerName = name.ifBlank { "Mithilesh" }
+        s.ownerNumber = owner; s.ownerName = name.trim()
         s.briefEnabled = briefOn; s.briefTime = brief
         s.leadMinutes = lead.toIntOrNull()?.coerceIn(0, 240) ?: 10
         s.repeats = repeats.toIntOrNull()?.coerceIn(0, 5) ?: 2

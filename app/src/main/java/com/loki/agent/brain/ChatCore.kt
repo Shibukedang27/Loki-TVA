@@ -71,7 +71,7 @@ data class ToolLog(
 
 data class ChatTurn(
     val reply: String, val tool: ToolLog?, val note: String?, val via: String?, val failed: Boolean = false,
-    /** A question waiting for his yes ("Send "hi" to Mithilesh?"): the chat shows Send it / Cancel. */
+    /** A question waiting for his yes ("Send "hi" to Rahul?"): the chat shows Send it / Cancel. */
     val confirm: String? = null,
     /** A permission to ask for ("contacts"). */
     val ask: String? = null,
@@ -101,6 +101,20 @@ object ChatCore {
         llm: (List<ChatMsg>) -> LlmResult,
         clock: () -> Long = System::currentTimeMillis,
         runner0: ((ToolCall) -> com.loki.agent.brain.tools.ToolResult)? = null,
+    ): ChatTurn {
+        val t = respond0(userText, history, system, env, llm, clock, runner0)
+        // what the owner likes to be called, in place of Loki's default "boss"
+        return t.copy(reply = com.loki.agent.profile.Boss.p.address(t.reply))
+    }
+
+    private fun respond0(
+        userText: String,
+        history: List<ChatMsg>,
+        system: String,
+        env: ToolEnv,
+        llm: (List<ChatMsg>) -> LlmResult,
+        clock: () -> Long,
+        runner0: ((ToolCall) -> com.loki.agent.brain.tools.ToolResult)?,
     ): ChatTurn {
         // the browser agent thinks with the same model the chat uses
         val env = if (env.think != null) env else object : ToolEnv by env {
@@ -147,6 +161,14 @@ object ChatCore {
         val call = ToolParser.parse(ok.text)
         // the model's open/search must point at what he asked for (never LinkedIn when he said WhatsApp)
         // the model can't put the browser on his screen; only his own words can (see Intents.route)
+        // the model re-issuing a message that already went (copied from earlier in the chat) never re-sends by itself
+        if (call != null && call.name in LastTask.SENDS) LastTask.get()?.let { last ->
+            if (last.call == call && (last.sent || last.ok) && Intents.message(userText) == null) {
+                val p = com.loki.agent.brain.tools.Pending("Send this again: ${call.pretty().take(80)}?") { runner(call).also { LastTask.remember(call, it) } }
+                pending = p to clock()
+                return ChatTurn("That message already went earlier, so I didn't send it again. Want me to send it once more?", null, note, ok.endpoint, confirm = p.question)
+            }
+        }
         if (call != null) return runTool(Intents.checkOpen(if (call.name == "show_browser") ToolCall("show_browser", emptyMap()) else call, userText, earlier),
             env, ok.endpoint, note, clock, runner)
         val text = Guard.clean(ok.text.trim(), toolRan = false, userText = userText, caps = caps)

@@ -95,7 +95,7 @@ object Agent {
             }
             is EngineAction.Brief -> {
                 val today = a.date
-                toOwner(ctx, "Good morning. " + AgendaText.day("Today", today, items, zone), "brief")
+                toOwner(ctx, "Good morning" + com.loki.agent.profile.Profiles.load(ctx).firstName.let { if (it.isBlank()) ". " else ", $it. " } + AgendaText.day("Today", today, items, zone), "brief")
             }
         }
         val upcoming = items.filter { it.notifyAt != null && it.notifyAt > now }.minByOrNull { it.notifyAt!! }
@@ -350,7 +350,7 @@ object Agent {
             if (now - (lastCallerSms[key] ?: 0L) < 6 * 3600_000L) return
             lastCallerSms[key] = now
         }
-        val text = "This is ${s.ownerName}'s assistant, please text your message"
+        val text = s.ownerName.let { n -> if (n.isBlank()) "This is an automated assistant, please text your message" else "This is $n's assistant, please text your message" }
         val ok = Sms.send(ctx, number, text)
         log(ctx).add("sms-out", if (ok) "Auto-reply sent to $number" else "Auto-reply FAILED to $number (${Sms.lastError})")
         if (s.forwardOtherSms) toOwner(ctx, "Loki: missed call from $number", "forward")

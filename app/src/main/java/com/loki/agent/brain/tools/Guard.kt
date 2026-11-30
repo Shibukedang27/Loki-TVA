@@ -30,7 +30,10 @@ object Guard {
             """ride (?:is )?(?:booked|confirmed)|booking confirmed|order placed|paid (?:₹|rs))""", I)
 
     /** True when [text] says an order / payment / booking happened. */
-    fun claimsFinal(text: String) = FINAL.containsMatchIn(text)
+    fun claimsFinal(text: String) = FINAL.containsMatchIn(norm(text))
+
+    /** Curly quotes ("I’ve sent") slipped past every check in 1.7.2; all checks read straight quotes. */
+    fun norm(text: String) = text.replace('\u2019', '\'').replace('\u2018', '\'').replace('\u02BC', '\'').replace('\u201C', '"').replace('\u201D', '"')
 
     /** Personal details the model has no way of knowing; if they show up, it made them up. */
     private val INVENTED = listOf(
@@ -113,10 +116,10 @@ object Guard {
     private val SENT = Regex("""(?:^\s*sent\b|\bI(?:'ve| have| just)?\s+(?:just\s+)?(?:sent|delivered)\b|\b(?:message|it|text|msg)(?:'s| is| was| has been| got)\s+(?:sent|delivered)\b|\bshows as (?:sent|delivered)\b|\bsuccessfully sent\b|\b(?:message|msg|text|whatsapp)\s+sent\b)""", I)
 
     /** Says a message went. Only allowed when a send step was read back. */
-    fun claimsSent(text: String) = SENT.containsMatchIn(text)
+    fun claimsSent(text: String) = SENT.containsMatchIn(norm(text))
 
-    fun claimsAction(text: String) = CLAIMS.any { it.containsMatchIn(text) } || OPEN_CLAIMS.any { it.containsMatchIn(text) }
-    private fun claimsOpen(text: String) = OPEN_CLAIMS.any { it.containsMatchIn(text) }
+    fun claimsAction(text: String) = norm(text).let { t -> CLAIMS.any { it.containsMatchIn(t) } || OPEN_CLAIMS.any { it.containsMatchIn(t) } }
+    private fun claimsOpen(text: String) = norm(text).let { t -> OPEN_CLAIMS.any { it.containsMatchIn(t) } }
 
     fun inventsPersonalData(text: String) = INVENTED.any { it.containsMatchIn(text) }
 

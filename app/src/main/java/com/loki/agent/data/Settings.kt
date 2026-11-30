@@ -14,13 +14,15 @@ import java.time.LocalTime
 class Settings(context: Context) {
     private val p = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
     private val secure = SecureStore(context)
+    private val app = context.applicationContext ?: context
 
     var ownerNumber: String
         get() = secure.get("owner_number")
         set(v) = secure.put("owner_number", v.trim())
+    /** The owner's name, from their Boss profile (blank on a fresh install). */
     var ownerName: String
-        get() = p.getString("owner_name", "Mithilesh") ?: "Mithilesh"
-        set(v) = p.edit().putString("owner_name", v.trim()).apply()
+        get() = com.loki.agent.profile.Profiles.load(app).name
+        set(v) { val pr = com.loki.agent.profile.Profiles.load(app); com.loki.agent.profile.Profiles.save(app, pr.copy(name = v.trim()), seen = false) }
 
     var briefEnabled by bool("brief_enabled", true)
     var briefTime: String

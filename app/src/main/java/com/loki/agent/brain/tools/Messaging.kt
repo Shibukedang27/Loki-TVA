@@ -255,13 +255,19 @@ object Messaging {
         return whatsapp(to, text, env)
     }
 
-    private fun whatsapp(to: String, text: String, env: ToolEnv): ToolResult {
+    private fun whatsapp(to0: String, text: String, env: ToolEnv): ToolResult {
         val b = env.browser ?: return ToolResult(false, "NOT AVAILABLE · browser", "Loki Browser isn't available here, so nothing was sent.")
+        val prof = com.loki.agent.profile.Boss.p
+        // "mom" -> the chat name they gave for that nickname in their profile
+        val to = prof.nickname(to0) ?: to0
         val self = Phone.isSelf(to)
-        val number = if (self) env.ownerNumber.takeIf { it.isNotBlank() }?.let { Phone.e164(it) } else Phone.e164(to)?.takeIf { to.count { c -> c.isDigit() } >= 7 }
+        val selfChat = prof.selfChat.trim()
+        val selfNumber = env.ownerNumber.ifBlank { prof.phone }
+        val number = if (self) (if (selfChat.isNotEmpty()) null else selfNumber.takeIf { it.isNotBlank() }?.let { Phone.e164(it) })
+            else Phone.e164(to)?.takeIf { to.count { c -> c.isDigit() } >= 7 }
         val bypass = env.mode == Mode.BYPASS
         val log = mutableListOf<String>()
-        val out = WaWeb.message(b, if (number == null) to else null, number, text, send = bypass, self = self, ownerName = env.ownerName, log = log)
+        val out = WaWeb.message(b, if (number == null) to else null, number, text, send = bypass, self = self, ownerName = selfChat.ifBlank { prof.name.ifBlank { env.ownerName } }, log = log)
         return result(out, log, b)
     }
 
