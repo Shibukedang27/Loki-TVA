@@ -162,6 +162,9 @@ class ChromeBrowser private constructor(private val proc: Process, private val d
     override fun step(line: String) { synchronized(stepsSeen) { stepsSeen += line } }
     override fun needUser(reason: String, url: String) { synchronized(asked) { asked += reason }; onAsk?.invoke(reason) }
     override fun userDone() { cleared++ }
+    /** His taps on the handoff card: "done" / "skip". */
+    val replies = java.util.concurrent.ConcurrentLinkedQueue<String>()
+    override fun userReply(): String? = replies.poll()
 
     override fun close() {
         try { ws.close(1000, null) } catch (e: Exception) { }

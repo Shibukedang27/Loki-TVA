@@ -68,6 +68,16 @@ class BrowserActivity : ComponentActivity() {
         })
         root.addView(HorizontalScrollView(this).apply { addView(bar) })
 
+        // he took over for a "Loki needs you" step: say what, and hand back with I'm done / Skip
+        Handoff.now.value?.let { ask ->
+            val strip = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(16, 6, 16, 6) }
+            strip.addView(HudViews.status(android.widget.TextView(this)).apply { text = "LOKI NEEDS YOU › ${ask.reason}"; setTextColor(HudViews.MUTED) },
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            strip.addView(HudViews.button(Button(this)).apply { text = "I'm done"; setOnClickListener { Handoff.answer(applicationContext, "done"); finish() } })
+            strip.addView(HudViews.button(Button(this)).apply { text = "Skip"; setOnClickListener { Handoff.answer(applicationContext, "skip"); finish() } })
+            root.addView(strip)
+        }
+
         val url = HudViews.input(EditText(this)).apply {
             hint = "> type a url and press go"
             setSingleLine()

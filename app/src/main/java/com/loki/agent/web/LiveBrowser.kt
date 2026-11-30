@@ -37,7 +37,7 @@ object LiveBrowser {
  * BrowserEnv backed by Loki's hidden browser ([HiddenBrowser]). Never starts an activity: the browser
  * only comes on screen when he opens it himself. Blocking; call from a background thread.
  */
-class AndroidBrowserEnv(private val ctx: Context) : BrowserEnv {
+class AndroidBrowserEnv(private val ctx: Context) : BrowserEnv, com.loki.agent.brain.tools.PeekReply {
     private fun page(): WebViewPage? { HiddenBrowser.touch(); return LiveBrowser.page() }
 
     override fun open(url: String): Boolean {
@@ -141,6 +141,8 @@ class AndroidBrowserEnv(private val ctx: Context) : BrowserEnv {
 
     override fun needUser(reason: String, url: String) { BrowserService.start(ctx); Handoff.ask(ctx, reason, url) }
     override fun userDone() = Handoff.done(ctx)
+    override fun userReply(): String? = Handoff.takeReply()
+    override fun peekReply(): Boolean = Handoff.hasReply()
 }
 
 /** Live browser-agent progress: the chat tool log and the ongoing notification watch this. */

@@ -227,9 +227,11 @@ fun ChatScreen(modifier: Modifier) {
             com.loki.agent.ui.hud.HudFrame(Modifier.fillMaxWidth().padding(top = 6.dp), red = true, pad = 10.dp) {
                 com.loki.agent.ui.hud.HudLabel("loki needs you", color = Hud.RedText)
                 HudLogLine(ask.reason, color = Hud.Fg)
-                HudLogLine("Loki's browser stays hidden until you open it. Do the step, close it, and Loki carries on by itself.", color = Hud.Muted)
-                Row(Modifier.padding(top = 4.dp)) {
-                    HudBtn("open browser", kind = HudKind.Red) { try { ctx.startActivity(com.loki.agent.web.Handoff.openIntent(ctx)) } catch (e: Exception) { } }
+                HudLogLine("Loki's browser stays hidden unless you take over. Do the step there, then tap I'm done (or just close it); Loki carries on by itself. Skip stops this task.", color = Hud.Muted)
+                Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    HudBtn("take over", kind = HudKind.Red) { try { ctx.startActivity(com.loki.agent.web.Handoff.openIntent(ctx)) } catch (e: Exception) { } }
+                    HudBtn("i'm done") { com.loki.agent.web.Handoff.answer(ctx, "done") }
+                    HudBtn("skip") { com.loki.agent.web.Handoff.answer(ctx, "skip") }
                 }
             }
         }

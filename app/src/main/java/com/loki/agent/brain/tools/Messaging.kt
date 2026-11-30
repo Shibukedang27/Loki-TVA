@@ -104,8 +104,9 @@ object WaWeb {
             // the only time he's needed: ping him (notification + chat card), wait, then carry on by itself
             say("not logged in: asked you to log in (notification)")
             b.needUser(LOGIN_ASK, HOME)
-            val ok = try { waitFor(b, loginWaitMs, 2000) { state(b) == "ready" } } finally { b.userDone() }
-            if (!ok) return WaOutcome.NeedsLogin
+            val r = try { b.waitForUser(loginWaitMs) { state(b) == "ready" } } finally { b.userDone() }
+            if (r == "skip") return WaOutcome.Failed("you skipped the WhatsApp Web login, so I stopped")
+            if (r != "ok") return WaOutcome.NeedsLogin
             say("logged in, carrying on")
         }
         val chat: String

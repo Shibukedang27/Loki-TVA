@@ -183,4 +183,16 @@ class WhatsAppLexicalChromeTest {
         assertTrue(again.reply, again.reply.contains("background"))
         assertFalse(again.openBrowser)
     }
+
+    /** Logged out and he taps Skip on the card: stops at once, nothing typed or sent. */
+    @Test fun loginPingSkipStopsAtOnce() {
+        c.route("https://web.whatsapp.com/") { res("/wa/login_real_trimmed.html") }
+        c.onAsk = { c.replies += "skip" }
+        val t0 = System.currentTimeMillis()
+        val r = Messaging.run(ToolCall("whatsapp_message", mapOf("to" to "Mithilesh", "message" to msg)), FakeToolEnv().apply { browser = c; mode = Mode.BYPASS })
+        assertTrue(System.currentTimeMillis() - t0 < 20_000)
+        assertFalse(r.sent)
+        assertTrue(r.reply, r.reply.contains("you skipped the WhatsApp Web login"))
+        assertEquals(1, c.cleared)
+    }
 }

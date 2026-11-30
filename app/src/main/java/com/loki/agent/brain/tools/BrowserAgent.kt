@@ -205,7 +205,8 @@ waits while he does it, then you carry on. If an action did nothing, try another
             val block = b.js(PageJs.call("return __lk.blocker()")).orEmpty().let { if (it == "qr" || it == "captcha") it else "" }
             if (block.isNotEmpty() || whatsAppLogin(snap)) {
                 if (!handOff(b, st, if (block.isEmpty()) "qr" else block, snap.url, handoffWaitMs))
-                    return Result(false, "${needText(if (block.isEmpty()) "qr" else block, host(snap.url))} I pinged you and waited, but it's still there, so I stopped. Tap \"Open browser\" in Loki, do it, then say \"try again\". Nothing was done.", st.steps, login = true)
+                    return if (lastSkipped) Result(false, "Okay, you skipped that, so I stopped there. Nothing was done.", st.steps, login = true)
+                    else Result(false, "${needText(if (block.isEmpty()) "qr" else block, host(snap.url))} I pinged you and waited, but it's still there, so I stopped. Tap \"Open browser\" in Loki, do it, then say \"try again\". Nothing was done.", st.steps, login = true)
                 continue
             }
             val reply = think(listOf(ChatMsg("system", SYSTEM), ChatMsg("user", render(goal, st, snap))))
@@ -231,6 +232,7 @@ waits while he does it, then you carry on. If an action did nothing, try another
                 val kind = act.answer?.lowercase()?.let { w -> listOf("captcha", "otp", "qr").firstOrNull { w.contains(it) } } ?: "login"
                 val ok = handOff(b, st, kind, snap.url, handoffWaitMs, untilMoved = true)
                 st.history += "step ${st.step}: ask_user($kind) → " + if (ok) "he did it; carry on" else "he didn't"
+                if (!ok && lastSkipped) return Result(false, "Okay, you skipped that, so I stopped there. Nothing was done.", st.steps, login = true)
                 if (!ok) return Result(false, "${needText(kind, host(snap.url))} I pinged you and waited, but nothing changed, so I stopped. Tap \"Open browser\" in Loki, do it, then say \"try again\". Nothing was done.", st.steps, login = true)
                 continue
             }
@@ -245,6 +247,8 @@ waits while he does it, then you carry on. If an action did nothing, try another
         }
         return Result(false, "I used all $maxSteps steps without finishing, boss." + if (st.sent) " The send did go through." else " Nothing was sent.", st.steps, sent = st.sent)
     }
+
+    @Volatile private var lastSkipped = false
 
     /** How long a task waits for him after a "Loki needs you" ping before giving up. */
     @Volatile var handoffWaitMs = 600_000L
@@ -261,18 +265,21 @@ waits while he does it, then you carry on. If an action did nothing, try another
         val why = needText(kind, host(url))
         line(b, st, "waiting for you: ${why.removePrefix("Loki needs you to ").removeSuffix(".")}")
         b.needUser(why, url)
+        lastSkipped = false
         try {
             val first = b.js(PageJs.call("return __lk.blocker()")).orEmpty().let { if (it.startsWith("err:")) "" else it }
-            var left = maxMs
-            while (left > 0) {
-                b.sleep(2_000); left -= 2_000
-                val k = b.js(PageJs.call("return __lk.blocker()")) ?: continue
-                if (k.startsWith("err:")) continue
-                // done when the gate he was asked about is gone, or (when the model asked) the page moved on
-                val moved = untilMoved && b.url().let { it.isNotEmpty() && it != url }
-                val gone = if (first.isNotEmpty()) k != first else !untilMoved && k.isEmpty()
-                if (moved || gone) { st.history += "he did the $kind step himself; carry on"; line(b, st, "you're done there, carrying on"); return true }
+            var skipped = false
+            val r = b.waitForUser(maxMs, trustDone = untilMoved) {
+                val k = b.js(PageJs.call("return __lk.blocker()"))
+                if (k == null || k.startsWith("err:")) false else {
+                    // done when the gate he was asked about is gone, or (when the model asked) the page moved on
+                    val moved = untilMoved && b.url().let { it.isNotEmpty() && it != url }
+                    moved || (if (first.isNotEmpty()) k != first else !untilMoved && k.isEmpty())
+                }
             }
+            if (r == "ok") { st.history += "he did the $kind step himself; carry on"; line(b, st, "you're done there, carrying on"); return true }
+            if (r == "skip") { skipped = true; st.history += "he skipped the $kind step"; line(b, st, "you skipped it") }
+            lastSkipped = skipped
             return false
         } finally { b.userDone() }
     }

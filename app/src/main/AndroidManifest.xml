@@ -107,6 +107,8 @@
                 android:value="Personal assistant that keeps running to send schedule reminders by SMS and screen calls" />
         </service>
 
+        <receiver android:name=".web.HandoffReceiver" android:exported="false" />
+
         <!-- keeps Loki alive while its hidden browser works in the background; ongoing notification -->
         <service
             android:name=".web.BrowserService"

@@ -165,35 +165,60 @@ object HiddenBrowser {
     fun newTab(ctx: Context, name: String): HiddenTab? = onMain { HiddenTab(ctx.applicationContext, name).also { it.create() } }
 }
 
-/** "Loki needs you": a login / QR / OTP / captcha only he can do. Chat shows a card while this is set. */
+/**
+ * "Loki needs you": a login / QR / OTP / captcha only he can do. Chat shows a card while this is set,
+ * and a notification goes up, both with Take over (opens the browser), I'm done and Skip.
+ */
 object Handoff {
     data class Ask(val reason: String, val url: String, val at: Long = System.currentTimeMillis())
     private val _now = MutableStateFlow<Ask?>(null)
     val now: StateFlow<Ask?> = _now
+    @Volatile private var reply: String? = null
     const val CHANNEL = "loki_needs_you"
     private const val NOTE = 7311
+    const val ACTION = "com.loki.agent.HANDOFF"
 
-    /** Opening Loki Browser by hand, from the card or the notification. The only ways it's ever shown. */
+    /** Opening Loki Browser by hand, from Take over or his own button. The only ways it's ever shown. */
     fun openIntent(ctx: Context): Intent = Intent(ctx, BrowserActivity::class.java).putExtra(BrowserActivity.FROM_USER, true)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
 
+    /** His tap on I'm done ("done") or Skip ("skip"). The waiting task picks it up. */
+    fun answer(ctx: Context, what: String) {
+        if (_now.value == null) return
+        reply = what
+        Agent.log(ctx).add("browser", if (what == "skip") "You skipped: ${_now.value?.reason}" else "You said you're done: ${_now.value?.reason}")
+    }
+    fun takeReply(): String? = reply.also { reply = null }
+    fun hasReply() = reply != null
+
     fun ask(ctx: Context, reason: String, url: String) {
+        reply = null
         _now.value = Ask(reason, url)
         Agent.log(ctx).add("browser", reason)
         try {
             val nm = ctx.getSystemService(NotificationManager::class.java)
             nm.createNotificationChannel(NotificationChannel(CHANNEL, "Loki needs you", NotificationManager.IMPORTANCE_HIGH))
-            val pi = PendingIntent.getActivity(ctx, 41, openIntent(ctx), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            val take = PendingIntent.getActivity(ctx, 41, openIntent(ctx), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            fun act(code: Int, what: String) = PendingIntent.getBroadcast(ctx, code,
+                Intent(ctx, HandoffReceiver::class.java).setAction(ACTION).putExtra("what", what), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             nm.notify(NOTE, NotificationCompat.Builder(ctx, CHANNEL).setSmallIcon(R.drawable.ic_stat_loki)
-                .setContentTitle(reason).setContentText("Tap to open Loki's browser. Loki carries on by itself when you're done.")
-                .setContentIntent(pi).setAutoCancel(true).setPriority(NotificationCompat.PRIORITY_HIGH)
-                .addAction(0, "Open browser", pi).build())
+                .setContentTitle(reason).setContentText("Take over to do it in Loki's browser. Loki carries on by itself when you're done.")
+                .setContentIntent(take).setOngoing(true).setPriority(NotificationCompat.PRIORITY_HIGH)
+                .addAction(0, "Take over", take).addAction(0, "I'm done", act(42, "done")).addAction(0, "Skip", act(43, "skip")).build())
         } catch (e: Exception) { } // no notification permission: the chat card still shows
     }
 
     fun done(ctx: Context) {
         _now.value = null
+        reply = null
         try { ctx.getSystemService(NotificationManager::class.java).cancel(NOTE) } catch (e: Exception) { }
+    }
+}
+
+/** The I'm done / Skip buttons on the "Loki needs you" notification. */
+class HandoffReceiver : android.content.BroadcastReceiver() {
+    override fun onReceive(ctx: Context, intent: Intent) {
+        intent.getStringExtra("what")?.takeIf { it == "done" || it == "skip" }?.let { Handoff.answer(ctx, it) }
     }
 }
 

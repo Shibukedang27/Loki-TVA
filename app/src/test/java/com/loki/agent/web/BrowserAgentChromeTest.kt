@@ -215,4 +215,36 @@ class BrowserAgentChromeTest {
             assertEquals("", c.js("document.getElementById('pw').value"))
         } finally { BrowserAgent.handoffWaitMs = 600_000 }
     }
+
+    /** He taps I'm done after the model asked for him: the loop carries on even if the URL stayed the same. */
+    @Test fun imDoneHandsBackToLoki() {
+        BrowserAgent.handoffWaitMs = 60_000
+        try {
+            c.onAsk = { c.replies += "done" }
+            var asked = false
+            val think = model { p, _ ->
+                when {
+                    p.contains("he did the login step himself") -> """{"action":"done","success":true,"answer":"Carried on after you."}"""
+                    !asked -> { asked = true; """{"action":"ask_user","why":"login"}""" }
+                    else -> """{"action":"done","success":false,"answer":"no"}"""
+                }
+            }
+            val t0 = System.currentTimeMillis()
+            val r = BrowserAgent.run("check my orders on toyshop.in", c, Mode.ASK, think)
+            assertTrue(r.answer, r.ok)
+            assertTrue(System.currentTimeMillis() - t0 < 30_000)
+        } finally { BrowserAgent.handoffWaitMs = 600_000 }
+    }
+
+    /** Skip on a captcha: the task stops, nothing else done. */
+    @Test fun skipStopsTheTask() {
+        BrowserAgent.handoffWaitMs = 60_000
+        try {
+            c.route("https://gate.toyshop.in/") { """<html><body><p>Verify you are human</p><iframe title="captcha" src="https://challenges.cloudflare.com/x" width="300" height="80"></iframe></body></html>""" }
+            c.onAsk = { c.replies += "skip" }
+            val r = BrowserAgent.run("open https://gate.toyshop.in/ and tell me what it says", c, Mode.ASK, model { _, _ -> """{"action":"wait","seconds":1}""" })
+            assertFalse(r.ok)
+            assertTrue(r.answer, r.answer.contains("you skipped that"))
+        } finally { BrowserAgent.handoffWaitMs = 600_000 }
+    }
 }

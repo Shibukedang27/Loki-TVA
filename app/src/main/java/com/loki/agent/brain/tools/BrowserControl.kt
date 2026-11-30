@@ -32,7 +32,31 @@ interface BrowserEnv {
      */
     fun needUser(reason: String, url: String) {}
     fun userDone() {}
+    /** His answer on the handoff card / notification since the last call: "done" (I'm done), "skip", or null. */
+    fun userReply(): String? = null
 }
+
+/** Waiting for him after [BrowserEnv.needUser]: "ok" once [ok] holds, "skip" if he tapped Skip, else "timeout". */
+fun BrowserEnv.waitForUser(maxMs: Long, stepMs: Long = 2_000, trustDone: Boolean = false, ok: () -> Boolean): String {
+    var left = maxMs
+    while (left > 0) {
+        when (userReply()) {
+            "skip" -> return "skip"
+            "done" -> if (trustDone || ok()) return "ok" // "I'm done": check now (or take his word); else keep waiting
+        }
+        if (ok()) return "ok"
+        val n = minOf(stepMs, left)
+        var slept = 0L
+        while (slept < n) { sleep(250); slept += 250; if (userReplyPeek()) break }
+        left -= n
+    }
+    return if (ok()) "ok" else "timeout"
+}
+
+private fun BrowserEnv.userReplyPeek(): Boolean = this is PeekReply && peekReply()
+
+/** A BrowserEnv that can say whether an answer is waiting without taking it (so waits react at once). */
+interface PeekReply { fun peekReply(): Boolean }
 
 /** "Ask for everything" (default) or "Bypass permissions". */
 enum class Mode { ASK, BYPASS }
