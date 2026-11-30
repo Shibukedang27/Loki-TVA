@@ -15,7 +15,6 @@ class FakeToolEnv(override var now: LocalDateTime = LocalDateTime.of(2026, 11, 3
     val deleted = mutableListOf<String>()
     val opened = mutableListOf<String>()
     val calls = mutableListOf<String>()
-    override var apps: com.loki.agent.apps.AppEnv? = null
 
     override fun addReminder(at: LocalDateTime, text: String): Long { calls += "add"; val id = nextId++; reminders[id] = at to text; return id }
     override fun removeReminder(id: Long): Boolean { calls += "remove"; return reminders.remove(id) != null }
@@ -29,22 +28,11 @@ class FakeToolEnv(override var now: LocalDateTime = LocalDateTime.of(2026, 11, 3
     override fun makeImage(prompt: String): Pair<File?, String> { calls += "image"; return imageResult }
     override fun deleteImage(path: String): Boolean { deleted += path; return true }
     override fun openSite(url: String): Boolean { opened += url; return true }
-    /** Packages "installed" on the fake phone. */
-    var installed = mutableSetOf<String>()
-    val appsOpened = mutableListOf<String>()
-    val dialed = mutableListOf<String>()
     override var caps: Caps = Caps()
-    override fun openApp(packages: List<String>, links: List<String>): Boolean {
-        val p = packages.firstOrNull { it in installed } ?: return false
-        appsOpened += p; return true
-    }
-    override fun dial(number: String): Boolean { dialed += number; return true }
     override var browser: BrowserEnv? = null
     override var mode: Mode = Mode.ASK
     override var ownerName: String = "Mithilesh"
     override var ownerNumber: String = ""
-    var contactList: ContactLookup = ContactLookup(false, emptyList())
-    override fun contacts() = contactList
-    val sms = mutableListOf<Pair<String, String>>()
-    override fun openSms(number: String, text: String): Boolean { sms += number to text; return true }
+    /** The browser agent's model; tests script it. */
+    override var think: ((List<com.loki.agent.brain.ChatMsg>) -> String?)? = null
 }

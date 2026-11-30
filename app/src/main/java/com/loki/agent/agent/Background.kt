@@ -28,7 +28,6 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.loki.agent.R
-import com.loki.agent.voice.HandsFreeAccess
 import com.loki.agent.voice.VoiceService
 import java.util.concurrent.TimeUnit
 
@@ -103,7 +102,7 @@ class AfterTickWorker(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, 
 /**
  * Hands-free "Hey Loki" after boot, update or swipe-away. Android 14+ won't start a microphone
  * service from the background, except from an app that may open activities from the background
- * (the hands-free accessibility service gives that) or from a notification tap.
+ * (from a notification tap).
  */
 object VoiceKeepalive {
     private const val CHANNEL = "loki_resume"
@@ -113,14 +112,7 @@ object VoiceKeepalive {
 
     fun resume(ctx: Context, why: String) {
         if (VoiceService.running || !wanted(ctx)) return
-        val access = HandsFreeAccess.instance
-        if (access != null || accessOn(ctx)) {
-            try {
-                (access ?: ctx).startActivity(Intent(ctx, VoiceResumeActivity::class.java)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION or Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS))
-                return
-            } catch (e: Exception) {}
-        }
+        // no accessibility service any more: Android only lets the mic come back from a tap
         tapToResume(ctx, why)
     }
 
@@ -147,10 +139,6 @@ object VoiceKeepalive {
         } catch (e: SecurityException) { am.set(AlarmManager.RTC_WAKEUP, at, pi) }
     }
 
-    private fun accessOn(ctx: Context): Boolean {
-        val s = Settings.Secure.getString(ctx.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
-        return s.split(':').any { ComponentName.unflattenFromString(it)?.className == HandsFreeAccess::class.java.name }
-    }
 }
 
 class VoiceRestartReceiver : BroadcastReceiver() {

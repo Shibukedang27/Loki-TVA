@@ -125,21 +125,11 @@ fun SetupScreen(modifier: Modifier, openSettings: () -> Unit, openPage: (String)
         StepRow("11. Offline model (about 2 GB, on Wi-Fi)", modelOk, if (modelOk) "Change" else "Download") { openPage("Model") }
         val keysOk = listOf(settings.groqKey, settings.geminiKey, settings.nvidiaKey).any { it.isNotBlank() }
         StepRow("12. Cloud keys: Groq / Gemini / NVIDIA (optional, faster)", keysOk, if (keysOk) "Change" else "Add") { openSettings() }
-        StepRow("13. App helper (accessibility: prices, ADD to cart, ride fares; never Pay or Book)",
-            com.loki.agent.apps.AndroidAppEnv.helperOn(), "Open") {
-            activityLauncher.launch(Intent(AndroidSettings.ACTION_ACCESSIBILITY_SETTINGS))
-        }
-        StepRow("14. Pick which apps Loki may use (all off by default)",
-            com.loki.agent.apps.AppId.entries.any { settings.appOn(it) }, "Apps") { openPage("Apps") }
-        StepRow("15. Voice: speech model (38 MB, offline), microphone, \"Hey Loki\"",
+        StepRow("13. Voice: speech model (38 MB, offline), microphone, \"Hey Loki\"",
             com.loki.agent.voice.Speech.files(ctx).ready && settings.voiceOn, "Voice") { openPage("Voice") }
-        StepRow("16. Hands-free helper (accessibility: open apps, tap, scroll, type by voice; never Pay or Book)",
-            com.loki.agent.voice.HandsFreeAccess.instance != null, "Open") {
-            activityLauncher.launch(Intent(AndroidSettings.ACTION_ACCESSIBILITY_SETTINGS))
-        }
         HudCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("17. Loki Browser", style = MaterialTheme.typography.titleSmall)
+                Text("14. Loki Browser", style = MaterialTheme.typography.titleSmall)
                 Text(
                     "Log in to Pinterest once here with email and password (not 'Continue with Google'). " +
                         "Pins are posted from this login. No computer needed.",

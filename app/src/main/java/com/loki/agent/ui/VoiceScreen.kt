@@ -35,13 +35,12 @@ import com.loki.agent.ui.hud.HudLabel
 import com.loki.agent.ui.hud.HudLogLine
 import com.loki.agent.ui.hud.HudPage
 import com.loki.agent.ui.hud.HudToggleRow
-import com.loki.agent.voice.HandsFreeAccess
 import com.loki.agent.voice.Speech
 import com.loki.agent.voice.SpeechModel
 import com.loki.agent.voice.VoiceService
 import kotlinx.coroutines.delay
 
-/** CONFIG → Voice: speech model, mic, "Hey Loki" on/off, the hands-free helper, battery rules. */
+/** CONFIG → Voice: speech model, mic, "Hey Loki" on/off, battery rules. */
 @Composable
 fun VoiceScreen(modifier: Modifier) {
     val ctx = LocalContext.current
@@ -58,7 +57,6 @@ fun VoiceScreen(modifier: Modifier) {
     LaunchedEffect(Unit) { while (true) { state = VoiceService.state; heard = VoiceService.lastHeard; said = VoiceService.lastSaid; delay(700); if (!downloading) tick++ } }
     val micOk = ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
     val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { tick++ }
-    val helper = HandsFreeAccess.instance != null
 
     HudPage(modifier) {
         androidx.compose.runtime.key(tick) {
@@ -103,11 +101,8 @@ fun VoiceScreen(modifier: Modifier) {
             }
             HudToggleRow("spoken replies", "FRIDAY answers out loud (phone's text-to-speech, Indian or British English voice if installed).", s.voiceSpeak) { s.voiceSpeak = it; tick++ }
             Gap()
-            HudLabel("4 · phone control")
-            HudToggleRow("let Loki tap, scroll and type", "Off = talk only (questions, reminders, app searches through chat).", s.voiceControl) { s.voiceControl = it; tick++ }
-            HudLogLine(if (helper) "✓ hands-free helper on" else "✕ hands-free helper off: Accessibility → Loki hands-free → on", color = if (helper) Hud.Fg else Hud.RedText)
-            HudBtn("open accessibility settings", kind = HudKind.White) { ctx.startActivity(Intent(AndroidSettings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-            HudToggleRow("screenshot fallback", "When an app's screen can't be read (games, some custom views), a screenshot goes to the vision model set in CONFIG → Game. Off = node tree only.", s.voiceVision) { s.voiceVision = it; tick++ }
+            HudLabel("4 · what voice can do")
+            HudLogLine("Voice is the same as typing in the chat. Loki doesn't control the phone any more: it works inside Loki Browser (WhatsApp Web, any site).")
             Gap()
             HudLabel("5 · battery")
             HudToggleRow("only while charging", null, s.voiceOnlyCharging) { s.voiceOnlyCharging = it; tick++ }

@@ -82,6 +82,10 @@ class BotRunner(
         val res = when (call.name) {
             Bot.HANDOFF -> handoff(bot, call, depth)
             BotScope.GAME -> game?.invoke(bot, call.args) ?: ToolResult(false, "NOT AVAILABLE · game sessions", "Game sessions aren't available here.")
+            // the browser agent thinks with this bot's own model
+            "browser_task" -> ToolRunner.run(call, object : ToolEnv by env {
+                override val think: ((List<ChatMsg>) -> String?) = { m -> (llmFor(bot)(m) as? com.loki.agent.brain.LlmResult.Ok)?.text }
+            })
             else -> ToolRunner.run(call, env)
         }
         // final safety net, same as the main chat

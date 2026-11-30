@@ -138,7 +138,7 @@ private fun BotEditor(modifier: Modifier, store: BotStore, start: Bot, done: () 
             b = b.copy(tools = if (it) emptySet() else ToolRunner.ALL.toSet() + Bot.HANDOFF)
         }
         if (!b.main || b.tools.isNotEmpty()) {
-            val list = ToolRunner.ALL + (if (b.main) listOf(Bot.HANDOFF) else emptyList()) + (if (!b.main) listOf(BotScope.GAME) else emptyList())
+            val list = ToolRunner.ALL + (if (b.main) listOf(Bot.HANDOFF) else emptyList())
             for (t in list) HudToggleRow(t, null, t in b.tools) { on -> b = b.copy(tools = if (on) b.tools + t else b.tools - t) }
         }
 
@@ -148,7 +148,7 @@ private fun BotEditor(modifier: Modifier, store: BotStore, start: Bot, done: () 
         if (sched.isNotEmpty()) HudField("scheduled task", b.task, { b = b.copy(task = it.take(600)) }, hint = "What it should do each run", maxLines = 3)
         HudField("daily action cap", cap, { v -> cap = v.filter { it.isDigit() }.take(3) }, note = "Tool actions per day, 0-${Bot.MAX_CAP}. Refusals don't count.")
         HudToggleRow("enabled", null, b.enabled) { b = b.copy(enabled = it) }
-        if (gameTpl) HudWarn("Game sessions ask Android for screen-record permission each time. Clash of Clans automation can get the account banned (CONFIG → Game).")
+        if (gameTpl) HudWarn("Game sessions were removed in 1.7 (Loki has no phone control any more).")
         Gap()
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             HudBtn("save", kind = HudKind.White, enabled = b.name.isNotBlank() && (sched.isEmpty() || parsed != null)) {

@@ -4,11 +4,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder
 
-data class Contact(val name: String, val number: String)
-
-/** Contacts lookup result. [granted] false = READ_CONTACTS not given yet. */
-data class ContactLookup(val granted: Boolean, val all: List<Contact>)
-
 /** Fuzzy name matching, pure so it can be tested. */
 object ContactMatch {
     private fun norm(s: String) = s.lowercase().replace(Regex("""\(you\)|[^\p{L}\p{N} ]"""), " ").replace(Regex("\\s+"), " ").trim()
@@ -62,7 +57,10 @@ object Phone {
 
 /** What the WhatsApp Web recipe ended with. */
 sealed class WaOutcome {
+    /** Read back from the chat: the bubble is there with a tick. */
     data class Sent(val chat: String, val text: String, val status: String) : WaOutcome()
+    /** The bubble is there but still shows the clock (no network yet). Not called "sent". */
+    data class Queued(val chat: String, val text: String) : WaOutcome()
     data class Ready(val chat: String, val text: String) : WaOutcome()
     data class Ambiguous(val names: List<String>) : WaOutcome()
     data class NotFound(val query: String) : WaOutcome()
@@ -71,42 +69,16 @@ sealed class WaOutcome {
 }
 
 /**
- * WhatsApp Web in Loki Browser, the same WebView and login he uses by hand:
- * search the contact, open the chat, type the message, and (only when allowed) press send,
- * then read the last outgoing bubble back to prove it went.
+ * WhatsApp Web in Loki Browser, the same WebView and login he uses by hand. Fixed against the 1.6.2
+ * screen recording: Loki Browser shows WhatsApp's narrow one-pane layout (chat list OR chat, no #main),
+ * so nothing here depends on #main / .message-out. Steps: back to the list if a chat is open, search,
+ * pick the best title, wait for the compose box, type with real input events (native keys if the
+ * editor ignores them), press send, and only then read the new outgoing bubble back.
  */
 object WaWeb {
     const val HOME = "https://web.whatsapp.com/"
 
-    /** Page side. Selectors cover the 2024-2026 layouts; every lookup has a text fallback. */
-    const val JS = """
-if(!window.__wa){window.__wa={
- box:function(){return document.querySelector('#side div[contenteditable=true],#side input[type=text],div[aria-label="Search input textbox"],[aria-placeholder*="Search"],input[aria-label*="Search"]')},
- compose:function(){return document.querySelector('#main footer div[contenteditable=true],div[aria-label="Type a message"],div[aria-placeholder="Type a message"],#main div[role=textbox][contenteditable=true]')},
- state:function(){if(document.querySelector('#side,#pane-side,[aria-label="Chat list"]'))return 'ready';
-  var t=(document.body&&document.body.innerText||'').toLowerCase();
-  if(document.querySelector('canvas[aria-label*="Scan"],[data-ref],div[data-testid=qrcode]')||t.indexOf('link with phone number')>=0||t.indexOf('log into whatsapp')>=0||t.indexOf('use whatsapp on your computer')>=0||t.indexOf('scan to log in')>=0)return 'login';
-  return 'loading'},
- search:function(q){var b=__wa.box();if(!b)return 'nobox';__lb.type(b,'');__lb.type(b,q);return 'ok'},
- results:function(){var s=[].slice.call(document.querySelectorAll('#pane-side span[title],[aria-label="Search results."] span[title],[aria-label="Chat list"] span[title]')).filter(__lb.vis).map(function(e){return e.getAttribute('title')});
-  var u=[];s.forEach(function(x){if(x&&u.indexOf(x)<0&&x.length<60)u.push(x)});return JSON.stringify(u.slice(0,15))},
- pick:function(title){var e=[].slice.call(document.querySelectorAll('#pane-side span[title],[aria-label="Search results."] span[title],[aria-label="Chat list"] span[title]')).filter(function(x){return __lb.vis(x)&&x.getAttribute('title')===title})[0];
-  if(!e)return 'nf';var row=e.closest('[role=listitem],[role=row],[tabindex="-1"],[tabindex="0"]')||e;__lb.click(row);return 'ok'},
- header:function(){var h=document.querySelector('#main header span[title],#main header [dir=auto]');return h?(h.getAttribute('title')||h.innerText||''):''},
- type:function(s){var c=__wa.compose();if(!c)return 'nocompose';if(__lb.secret(c))return 'secret';return 'typed:'+__lb.type(c,s)},
- text:function(){var c=__wa.compose();return c?(c.innerText||'').trim():'nocompose'},
- outs:function(){return document.querySelectorAll('#main .message-out').length},
- send:function(){var i=document.querySelector('#main [data-icon="send"],#main [data-icon="wds-ic-send-filled"]');var b=i?(i.closest('button,[role=button]')||i):document.querySelector('#main button[aria-label="Send"],#main [data-testid="send"],#main [aria-label="Send"]');
-  if(b){__lb.click(b);return 'ok'}var c=__wa.compose();if(!c)return 'nobtn';__lb.enter(c);return 'enter'},
- last:function(){var m=[].slice.call(document.querySelectorAll('#main .message-out'));var e=m[m.length-1];if(!e)return JSON.stringify({text:'',status:''});
-  var t=e.querySelector('.copyable-text span.selectable-text,span.selectable-text,.copyable-text');var st='';
-  if(e.querySelector('[data-icon="msg-dblcheck"],[data-icon="msg-dblcheck-ack"]'))st='delivered';else if(e.querySelector('[data-icon="msg-check"]'))st='sent';else if(e.querySelector('[data-icon="msg-time"]'))st='pending';
-  return JSON.stringify({text:(t?t.innerText:e.innerText||'').trim(),status:st})},
- invalid:function(){var t=(document.body.innerText||'').toLowerCase();return (t.indexOf('phone number shared via url is invalid')>=0||t.indexOf('isn\'t on whatsapp')>=0)?'yes':'no'}
-}};
-"""
-
-    private fun js(b: BrowserEnv, body: String, timeout: Long = 15_000) = b.js(PageJs.call(JS + body), timeout)
+    private fun js(b: BrowserEnv, body: String, timeout: Long = 15_000) = b.js(PageJs.wa(body), timeout)
 
     private fun waitFor(b: BrowserEnv, ms: Long, step: Long = 500, ok: () -> Boolean): Boolean {
         var left = ms
@@ -114,32 +86,52 @@ if(!window.__wa){window.__wa={
         return ok()
     }
 
+    private fun state(b: BrowserEnv) = js(b, "return __wa.state()") ?: "loading"
+    private fun obj(s: String?) = try { JSONObject(s ?: "{}") } catch (e: Exception) { JSONObject() }
+
     /**
      * [who] = name as he said it (searched in WhatsApp Web), or null when [number] is set.
      * [send] = press send (Bypass, or after his yes). [loginWaitMs] = how long to wait for him to log in.
      */
     fun message(b: BrowserEnv, who: String?, number: String?, text: String, send: Boolean, self: Boolean = false,
                 ownerName: String = "", loginWaitMs: Long = 180_000, log: MutableList<String> = mutableListOf()): WaOutcome {
-        if (!b.url().contains("web.whatsapp.com")) { if (!b.open(HOME)) return WaOutcome.Failed("Loki Browser didn't open"); log += "opened web.whatsapp.com" }
-        if (!waitFor(b, 30_000) { js(b, "return __wa.state()") != "loading" }) return WaOutcome.Failed("WhatsApp Web didn't load")
-        if (js(b, "return __wa.state()") == "login") {
-            log += "not logged in, showing the login"
-            if (!waitFor(b, loginWaitMs, 2000) { js(b, "return __wa.state()") == "ready" }) return WaOutcome.NeedsLogin
-            log += "logged in"
+        fun say(s: String) { log += s; b.step("WhatsApp · $s") }
+        if (!b.url().contains("web.whatsapp.com")) { if (!b.open(HOME)) return WaOutcome.Failed("Loki Browser didn't open"); say("opened web.whatsapp.com") }
+        if (!waitFor(b, 45_000, 700) { state(b) != "loading" }) return WaOutcome.Failed("WhatsApp Web didn't finish loading")
+        if (state(b) == "login") {
+            say("not logged in: waiting for you to log in")
+            if (!waitFor(b, loginWaitMs, 2000) { state(b) == "ready" }) return WaOutcome.NeedsLogin
+            say("logged in")
         }
-        var chat: String
+        val chat: String
         if (number != null) {
             b.open(HOME + "send?phone=$number")
-            if (!waitFor(b, 25_000) { js(b, "return __wa.compose()?'y':(__wa.invalid()==='yes'?'bad':'n')") != "n" }) return WaOutcome.Failed("the chat didn't open")
+            say("opening the chat with +$number")
+            if (!waitFor(b, 30_000, 700) { js(b, "return __wa.compose()==='y'?'y':(__wa.invalid()==='yes'?'bad':'n')") != "n" }) return WaOutcome.Failed("the chat didn't open")
             if (js(b, "return __wa.invalid()") == "yes") return WaOutcome.Failed("+$number isn't on WhatsApp")
-            chat = js(b, "return __wa.header()")?.takeIf { it.isNotBlank() } ?: "+$number"
-            log += "opened chat $chat"
+            chat = js(b, "return __wa.header()")?.takeIf { it.isNotBlank() && !it.startsWith("err:") } ?: "+$number"
+            say("opened chat $chat")
         } else {
             val q = if (self) ownerName.ifBlank { "You" } else who!!.trim()
-            if (!waitFor(b, 10_000) { js(b, "return __wa.box()?'y':'n'") == "y" }) return WaOutcome.Failed("couldn't find WhatsApp's search box")
-            js(b, "return __wa.search(${PageJs.q(q)})"); log += "searched \"$q\""
+            // narrow layout: a chat may be open with no search box on screen; go back to the list
+            if (!waitFor(b, 4_000) { js(b, "return __wa.box()") == "y" }) {
+                js(b, "return __wa.back()"); say("back to the chat list")
+                if (!waitFor(b, 5_000) { js(b, "return __wa.box()") == "y" }) {
+                    b.open(HOME)
+                    if (!waitFor(b, 30_000, 700) { js(b, "return __wa.box()") == "y" }) return WaOutcome.Failed("couldn't find WhatsApp's search box")
+                }
+            }
+            val sr = js(b, "return __wa.search(${PageJs.q(q)})")
+            b.sleep(250)
+            if (sr != "ok" || !sameText(js(b, "return __wa.boxText()") ?: "", q)) {
+                // the search editor ignored script input: real tap + real keys
+                val p = obj(js(b, "return __wa.boxPoint()"))
+                b.tap(p.optInt("x"), p.optInt("y")); b.typeNative(q)
+                log += "typed the search with the keyboard"
+            }
+            say("searched \"$q\"")
             var titles = emptyList<String>()
-            waitFor(b, 6_000, 700) { titles = parse(js(b, "return __wa.results()")); titles.isNotEmpty() }
+            waitFor(b, 8_000, 700) { titles = parse(js(b, "return __wa.results()")); ContactMatch.pick(q, titles) { it }.isNotEmpty() }
             val picks = if (self) titles.filter { it.contains("(You)", true) || it.equals("You", true) }.ifEmpty { ContactMatch.pick(q, titles) { it } }
                 else ContactMatch.pick(q, titles) { it }.let { p -> if (p.size > 1) p.filter { !it.contains("(You)") }.ifEmpty { p } else p }
             when {
@@ -147,33 +139,60 @@ if(!window.__wa){window.__wa={
                 picks.size > 1 -> return WaOutcome.Ambiguous(picks.take(5))
             }
             chat = picks.first()
-            if (js(b, "return __wa.pick(${PageJs.q(chat)})") != "ok") return WaOutcome.Failed("couldn't open the chat with $chat")
-            if (!waitFor(b, 8_000) { js(b, "return __wa.compose()?'y':'n'") == "y" }) return WaOutcome.Failed("the chat with $chat didn't open")
-            log += "opened chat $chat"
+            val pr = js(b, "return __wa.pick(${PageJs.q(chat)})") ?: "nf"
+            if (pr == "nf" || pr.startsWith("err:")) return WaOutcome.Failed("couldn't click the chat with $chat")
+            say("opening chat $chat")
+            if (!waitFor(b, 8_000) { js(b, "return __wa.compose()") == "y" }) {
+                val p = obj(pr); b.tap(p.optInt("x"), p.optInt("y")); say("tapped the chat row")
+                if (!waitFor(b, 10_000) { js(b, "return __wa.compose()") == "y" }) return WaOutcome.Failed("the chat with $chat didn't open (no message box showed up)")
+            }
+            say("chat $chat is open")
         }
-        val typed = js(b, "return __wa.type(${PageJs.q(text)})") ?: return WaOutcome.Failed("the page stopped answering")
-        if (typed == "secret") return WaOutcome.Failed("that box looks like a password field, so I left it")
-        if (!typed.startsWith("typed:") || !sameText(js(b, "return __wa.text()") ?: "", text)) return WaOutcome.Failed("couldn't type into the message box")
-        log += "typed \"${text.take(40)}\""
+        val r = obj(js(b, "return __wa.type(${PageJs.q(text)})"))
+        if (r.optString("why") == "secret") return WaOutcome.Failed("that box looks like a password field, so I left it")
+        if (!sameText(js(b, "return __wa.text()") ?: "", text)) {
+            val p = obj(js(b, "return __wa.prepCompose()"))
+            b.tap(p.optInt("x"), p.optInt("y"))
+            b.typeNative(text)
+            if (!waitFor(b, 2_000) { sameText(js(b, "return __wa.text()") ?: "", text) }) return WaOutcome.Failed("couldn't type into the message box")
+            say("typed with the keyboard")
+        }
+        say("typed \"${text.take(40)}\"")
         if (!send) return WaOutcome.Ready(chat, text)
         return pressSend(b, chat, text, log)
     }
 
-    /** Presses send in the open chat and proves it from the last outgoing bubble. */
+    /** Presses send in the open chat and proves it: a NEW outgoing bubble with this exact text and a tick. */
     fun pressSend(b: BrowserEnv, chat: String, text: String, log: MutableList<String> = mutableListOf()): WaOutcome {
+        fun say(s: String) { log += s; b.step("WhatsApp · $s") }
         if (!sameText(js(b, "return __wa.text()") ?: "", text)) return WaOutcome.Failed("the message box doesn't hold \"$text\" any more")
-        val before = js(b, "return __wa.outs()")?.toIntOrNull() ?: 0
-        val r = js(b, "return __wa.send()")
-        if (r != "ok" && r != "enter") return WaOutcome.Failed("couldn't find the send button")
-        log += "pressed send"
-        var last = JSONObject()
-        val ok = waitFor(b, 12_000, 600) {
-            last = try { JSONObject(js(b, "return __wa.last()") ?: "{}") } catch (e: Exception) { JSONObject() }
-            (js(b, "return __wa.outs()")?.toIntOrNull() ?: 0) > before && sameText(last.optString("text"), text) && last.optString("status") != "pending"
+        val before = js(b, "return String(__wa.count(${PageJs.q(text)}))")?.toIntOrNull() ?: 0
+        val r = obj(js(b, "return __wa.send()"))
+        if (!r.optBoolean("ok")) return WaOutcome.Failed("couldn't find the send button")
+        say("pressed send (${r.optString("how")})")
+        fun count() = js(b, "return String(__wa.count(${PageJs.q(text)}))")?.toIntOrNull() ?: 0
+        if (!waitFor(b, 4_000, 500) { count() > before }) {
+            // still in the box: the page ignored the synthetic press, so press for real
+            if (sameText(js(b, "return __wa.text()") ?: "", text)) {
+                if (r.has("x")) b.tap(r.optInt("x"), r.optInt("y")) else b.keyNative("Enter")
+                say("pressed send again (native)")
+            }
         }
-        if (!ok) return WaOutcome.Failed("I pressed send but can't see \"$text\" in the chat yet")
-        log += "read back: \"${last.optString("text").take(40)}\" · ${last.optString("status").ifBlank { "sent" }}"
-        return WaOutcome.Sent(chat, last.optString("text"), last.optString("status").ifBlank { "sent" })
+        var last = JSONObject()
+        waitFor(b, 20_000, 700) {
+            last = obj(js(b, "return __wa.last(${PageJs.q(text)})"))
+            count() > before && last.optString("status").let { it.isNotEmpty() && it != "pending" }
+        }
+        val grew = count() > before
+        val status = last.optString("status")
+        return when {
+            grew && status.isNotEmpty() && status != "pending" -> {
+                say("read back: \"${last.optString("text").take(40)}\" · $status")
+                WaOutcome.Sent(chat, last.optString("text"), status)
+            }
+            grew -> { say("read back: \"${text.take(40)}\" · still a clock"); WaOutcome.Queued(chat, text) }
+            else -> WaOutcome.Failed("I pressed send but can't see \"$text\" in the chat")
+        }
     }
 
     private fun sameText(a: String, b: String) = a.replace(Regex("\\s+"), " ").trim() == b.replace(Regex("\\s+"), " ").trim()
@@ -183,23 +202,34 @@ if(!window.__wa){window.__wa={
 }
 
 /**
- * whatsapp_message / sms_message. WhatsApp always goes through Loki Browser (his WhatsApp Web login).
+ * whatsapp_message. WhatsApp always goes through Loki Browser (his WhatsApp Web login).
  * Ask mode stops with the text typed and waits for his yes; Bypass presses send itself.
- * "Sent" is only said when the sent bubble was read back.
+ * "Sent" is only said when the new bubble was read back with a tick.
  */
 object Messaging {
-    val NAMES = listOf("whatsapp_message", "sms_message")
-    const val SPEC = """whatsapp_message(to: contact name, "me", or number, text)  - WhatsApp Web in Loki Browser: finds the chat and types it@MODE@
-sms_message(to: contact name or number, text)  - opens his SMS app with the text typed; he taps send"""
+    val NAMES = listOf("whatsapp_message")
+    const val SPEC = """whatsapp_message(to: contact name, "me", or number, text)  - WhatsApp Web in Loki Browser: finds the chat and types it@MODE@"""
 
     fun spec(mode: Mode) = SPEC.replace("@MODE@", if (mode == Mode.BYPASS) "; Bypass is on, so it also presses send" else "; he says yes before it's sent")
 
+    /** "\"hi\"" -> "hi": quotes he typed around the message aren't part of it. */
+    fun unquote(s: String): String {
+        var t = s.trim()
+        val pairs = listOf('"' to '"', '“' to '”', '\'' to '\'', '‘' to '’', '`' to '`')
+        var again = true
+        while (again && t.length >= 2) {
+            again = false
+            for ((o, c) in pairs) if (t.first() == o && t.last() == c && t.length >= 2) { t = t.substring(1, t.length - 1).trim(); again = true; break }
+        }
+        return t
+    }
+
     fun run(call: ToolCall, env: ToolEnv): ToolResult {
-        val to = (call.args["to"] ?: call.args["contact"] ?: call.args["name"] ?: call.args["number"] ?: "").trim()
-        val text = (call.args["text"] ?: call.args["message"] ?: call.args["body"] ?: "").trim()
+        val to = unquote(call.args["to"] ?: call.args["contact"] ?: call.args["name"] ?: call.args["number"] ?: "")
+        val text = unquote(call.args["text"] ?: call.args["message"] ?: call.args["body"] ?: "")
         if (to.isEmpty()) return ToolResult(false, "BAD ARGS · to", "Who should I message, boss?")
         if (text.isEmpty()) return ToolResult(false, "BAD ARGS · text", "What should the message say, boss?")
-        return if (call.name == "sms_message") sms(to, text, env) else whatsapp(to, text, env)
+        return whatsapp(to, text, env)
     }
 
     private fun whatsapp(to: String, text: String, env: ToolEnv): ToolResult {
@@ -209,38 +239,23 @@ sms_message(to: contact name or number, text)  - opens his SMS app with the text
         val bypass = env.mode == Mode.BYPASS
         val log = mutableListOf<String>()
         val out = WaWeb.message(b, if (number == null) to else null, number, text, send = bypass, self = self, ownerName = env.ownerName, log = log)
-        return result(out, text, log, b, bypass)
+        return result(out, log, b)
     }
 
-    private fun result(out: WaOutcome, text: String, log: List<String>, b: BrowserEnv, bypass: Boolean): ToolResult = when (out) {
-        is WaOutcome.Sent -> ToolResult(true, "SENT · ${out.status}", "Sent \"${out.text}\" to ${out.chat} on WhatsApp, boss. It shows as ${out.status}.",
+    private fun result(out: WaOutcome, log: List<String>, b: BrowserEnv): ToolResult = when (out) {
+        is WaOutcome.Sent -> ToolResult(true, "SENT · ${out.status}", "Sent \"${out.text}\" to ${out.chat} on WhatsApp, boss. I read it back in the chat: ${out.status}.",
             detail = "WhatsApp Web · ${out.chat} · ${out.status}", lines = log, sent = true)
+        is WaOutcome.Queued -> ToolResult(false, "QUEUED · clock", "\"${out.text}\" is in your chat with ${out.chat} but still shows the clock, so it hasn't gone out yet (network?). WhatsApp will send it when it can.",
+            detail = "WhatsApp Web · ${out.chat} · waiting to send", lines = log)
         is WaOutcome.Ready -> ToolResult(true, "WAITING · your yes", "Opened your chat with ${out.chat} in Loki Browser with \"${out.text}\" typed. Send it, boss?",
             detail = "WhatsApp Web · ${out.chat} · typed, not sent", lines = log,
             pending = Pending("Send \"${out.text}\" to ${out.chat}?") {
                 val l = mutableListOf<String>()
-                result(WaWeb.pressSend(b, out.chat, out.text, l), out.text, l, b, true)
+                result(WaWeb.pressSend(b, out.chat, out.text, l), l, b)
             })
         is WaOutcome.Ambiguous -> ToolResult(false, "ASK · ${out.names.size} matches", "A few chats match, boss: ${out.names.joinToString("; ")}. Which one? Say the full name.", lines = log)
         is WaOutcome.NotFound -> ToolResult(false, "NOT FOUND · ${out.query}", "I couldn't find a WhatsApp chat called \"${out.query}\". Nothing was sent. Try the full name or the number.", lines = log)
         WaOutcome.NeedsLogin -> ToolResult(false, "LOGIN · WhatsApp Web", "WhatsApp Web in Loki Browser isn't logged in. It's open now: log in once (on this phone use \"Link with phone number\"), then ask me again. Nothing was sent.", lines = log)
         is WaOutcome.Failed -> ToolResult(false, "FAILED · ${out.why.take(50)}", "Not sent, boss: ${out.why}.", lines = log)
-    }
-
-    private fun sms(to: String, text: String, env: ToolEnv): ToolResult {
-        val number = (if (Phone.isSelf(to)) env.ownerNumber.takeIf { it.isNotBlank() }
-            else if (to.count { it.isDigit() } >= 7) to.filter { it.isDigit() || it == '+' }
-            else {
-                val look = env.contacts()
-                if (!look.granted) return ToolResult(false, "PERMISSION · contacts", "I need Contacts access to find $to's number. Tap \"allow contacts\" and I'll carry on.", ask = "contacts")
-                val m = ContactMatch.pick(to, look.all) { it.name }.distinctBy { it.number.filter { c -> c.isDigit() }.takeLast(10) }
-                when {
-                    m.isEmpty() -> return ToolResult(false, "NOT FOUND · $to", "No contact called \"$to\", boss. Nothing was sent.")
-                    m.size > 1 -> return ToolResult(false, "ASK · ${m.size} matches", "Which one, boss: ${m.take(5).joinToString("; ") { "${it.name} (…${it.number.filter { c -> c.isDigit() }.takeLast(4)})" }}?")
-                    else -> m.first().number
-                }
-            }) ?: return ToolResult(false, "BAD ARGS · number", "I don't have your own number set, boss (CONFIG → Owner).")
-        if (!env.openSms(number, text)) return ToolResult(false, "FAILED · no SMS app", "Couldn't open the SMS app. Nothing was sent.")
-        return ToolResult(true, "OK · SMS typed", "Opened your SMS to $to with \"$text\" typed. Tap send, boss; I don't send SMS myself.", detail = "SMS · $to · typed, not sent")
     }
 }

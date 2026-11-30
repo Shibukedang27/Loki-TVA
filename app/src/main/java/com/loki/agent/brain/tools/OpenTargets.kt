@@ -3,27 +3,24 @@ package com.loki.agent.brain.tools
 import java.net.URLEncoder
 
 /**
- * What Loki is actually able to do right now, from the permissions he granted. The prompt, the
- * honest refusals and the reply checker all read from this one place, so they can't disagree.
+ * What Loki is actually able to do. Since 1.7 Loki has no phone control at all: no accessibility,
+ * no app launching, no dialer or SMS intents. Everything it does happens inside Loki Browser.
+ * The prompt, the honest refusals and the reply checker all read from this one place.
  */
 data class Caps(
-    /** Loki's accessibility service (or the hands-free one) is on: it can tap through other apps by voice. */
-    val screenControl: Boolean = false,
     /** Notification access is on (job alerts). */
     val notifications: Boolean = false,
 ) {
-    fun can(): List<String> = buildList {
-        add("open apps on his phone (WhatsApp, YouTube, Instagram, Gmail and others)")
-        add("open any website or a Google search in Loki Browser (for example web.whatsapp.com)")
-        add("open the dialer with a number (he taps Call himself)")
-        if (screenControl) add("in hands-free voice mode, tap through apps on screen step by step")
-    }
+    fun can(): List<String> = listOf(
+        "open any website in Loki Browser and work inside it like a person: click, type, scroll, read (his logins there are kept)",
+        "send WhatsApp messages and read chats through WhatsApp Web in Loki Browser",
+    )
 
-    fun cannot(): List<String> = buildList {
-        add("read or tap inside other apps on the phone (the WhatsApp app, Instagram, SMS, Gmail); WhatsApp goes through WhatsApp Web in Loki Browser instead")
-        if (!screenControl) add("tap or type inside other apps (Accessibility is off)")
-        add("place a call by itself")
-    }
+    fun cannot(): List<String> = listOf(
+        "tap, read or open other apps on the phone (Loki has no phone control)",
+        "place calls or send SMS",
+        "type passwords, OTPs or card numbers, or press pay / order / book buttons",
+    )
 
     /** One plain line for refusals. */
     fun line(): String = "I can " + can().joinToString(", ") + ". I can't " + cannot().joinToString(", ") + "."
@@ -107,14 +104,11 @@ object Targets {
     fun search(query: String) = "https://www.google.com/search?q=" + URLEncoder.encode(query.trim(), "UTF-8")
 
     /** What to say when he asks whether Loki can see / read [t]. Plain, matches [caps]. */
-    fun cantRead(t: Target, caps: Caps): String {
-        val how = buildList {
-            if (t.packages.isNotEmpty()) add("open ${t.label} on your phone")
-            if (t.web != null) add("open ${t.host} in Loki Browser")
-        }.joinToString(" or ")
-        val why = if (caps.screenControl) "Chat can't look inside other apps, and I don't read private chats."
-        else "Loki has no Accessibility access, so I can't see inside other apps, and I don't read private chats anyway."
-        val wa = if (t.key == "whatsapp") " I can also message people for you through WhatsApp Web in Loki Browser: say \"send hi to <name> on WhatsApp\"." else ""
-        return "No, boss, I can't see your ${t.label}. $why" + (if (how.isNotEmpty()) " What I can do is $how so you can check it yourself." else "") + wa
+    fun cantRead(t: Target, caps: Caps = Caps()): String {
+        if (t.key == "whatsapp") return "Yes boss, through WhatsApp Web in Loki Browser (your login there), not the phone app. " +
+            "I can open a chat, read it, or send a message: say \"send hi to <name> on WhatsApp\"."
+        if (t.web != null) return "Not the ${t.label} app, boss: Loki has no phone control. But I can open ${t.host} in Loki Browser, " +
+            "where your login is kept, and read or work on it there. Say \"open ${t.key} in your browser\" or tell me what to do on it."
+        return "No, boss. ${t.label} has no website I can use, and Loki doesn't control apps on the phone."
     }
 }

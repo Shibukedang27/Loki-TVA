@@ -61,7 +61,7 @@ class BootReceiver : BroadcastReceiver() {
         Agent.log(app).add("boot", "Started after ${intent.action?.substringAfterLast('.')}")
         AgentService.start(app)
         Background.schedule(app)
-        // the mic can't start from boot on Android 14+: hands-free comes back via accessibility or a tap-to-resume notice
+        // the mic can't start from boot on Android 14+: hands-free comes back via a tap-to-resume notice
         VoiceKeepalive.resume(app, if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) "update" else "boot")
         val pending = goAsync()
         Agent.scope.launch {
@@ -81,7 +81,6 @@ class AgentService : Service() {
 
     override fun onCreate() {
         // when he taps Pay / Book himself after a confirm card, the app's own confirmation shows up here
-        com.loki.agent.apps.LokiAccess.onConfirmed = { card, text -> ConfirmNotice.show(applicationContext, card, text) }
         super.onCreate()
         val type = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
         ServiceCompat.startForeground(this, NOTIF_ID, notification("Starting"), type)

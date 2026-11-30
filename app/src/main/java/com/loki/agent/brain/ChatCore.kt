@@ -43,7 +43,6 @@ object ChatCore {
     private const val PENDING_MS = 5 * 60_000L
     private val YES = Regex("""^(?:yes|y|yeah|yea|yep|yup|ok|okay|sure|send|send it|go|go ahead|do it|haan|ha|han|confirm|yes send|yes send it|send it boss)(?:[\s,]+(?:boss|mate|bro|please|pls|it|now|send it))*[\s.!]*$""", RegexOption.IGNORE_CASE)
     private val NO = Regex("""^(?:no|n|nope|nah|cancel|stop|don'?t|dont|wait|leave it|not now|abort)(?:[\s,]+(?:boss|mate|bro|please|it|send|now))*[\s.!]*$""", RegexOption.IGNORE_CASE)
-    private const val MAX_STEPS = 8
 
     fun respond(
         userText: String,
@@ -52,8 +51,13 @@ object ChatCore {
         env: ToolEnv,
         llm: (List<ChatMsg>) -> LlmResult,
         clock: () -> Long = System::currentTimeMillis,
-        runner: (ToolCall) -> com.loki.agent.brain.tools.ToolResult = { ToolRunner.run(it, env) },
+        runner0: ((ToolCall) -> com.loki.agent.brain.tools.ToolResult)? = null,
     ): ChatTurn {
+        // the browser agent thinks with the same model the chat uses
+        val env = if (env.think != null) env else object : ToolEnv by env {
+            override val think: ((List<ChatMsg>) -> String?) = { m -> (llm(m) as? LlmResult.Ok)?.text }
+        }
+        val runner: (ToolCall) -> com.loki.agent.brain.tools.ToolResult = runner0 ?: { ToolRunner.run(it, env) }
         val note = if (FinanceNote.applies(userText)) FinanceNote.NOTE else null
         // his answer to "Send it, boss?"
         pending?.let { (p, at) ->
@@ -67,8 +71,7 @@ object ChatCore {
                     ToolLog("> confirm(no=\"${p.question.take(50)}\")", true, "CANCELLED · nothing sent", null, null, clock()), note, "rule")
             }
         }
-        val apps = env.apps?.let { a -> com.loki.agent.apps.AppId.entries.filter { a.enabled(it) }.toSet() } ?: emptySet()
-        Intents.guess(userText, env.now, apps)?.let { return runTool(it, env, null, note, clock, runner) }
+        Intents.guess(userText, env.now)?.let { return runTool(it, env, null, note, clock, runner) }
         // "open whatsapp", "check it in your browser", "can you see my whatsapp": decided here, not by the model
         val earlier = history.filter { it.role == "user" }.map { it.content }.dropLast(1).takeLast(6)
         val caps = env.caps
@@ -78,7 +81,7 @@ object ChatCore {
             null -> {}
         }
         // food, rides, payments, shopping: no tool exists, so don't even let the model try to act it out
-        if (Guard.outOfScope(userText, apps.map { it.kind }.toSet())) return ChatTurn(
+        if (Guard.outOfScope(userText)) return ChatTurn(
             Guard.NO_ORDERS,
             ToolLog("> no_tool(\"" + userText.trim().take(50) + "\")", false, "NOT AVAILABLE · no tool for that", null, null, clock()),
             null, "guard",
@@ -92,8 +95,6 @@ object ChatCore {
         val ok = r as LlmResult.Ok
         val call = ToolParser.parse(ok.text)
         // the model's open/search must point at what he asked for (never LinkedIn when he said WhatsApp)
-        if (call != null && call.name in com.loki.agent.brain.tools.BrowserTools.NAMES)
-            return browse(call, listOf(ChatMsg("system", system)) + history, ok.text, env, llm, ok.endpoint, note, clock, runner, userText, caps)
         if (call != null) return runTool(Intents.checkOpen(call, userText, earlier), env, ok.endpoint, note, clock, runner)
         val text = Guard.clean(ok.text.trim(), toolRan = false, userText = userText, caps = caps)
         return ChatTurn(text, null, note, ok.endpoint)
@@ -115,41 +116,5 @@ object ChatCore {
             else -> res.reply
         }
         return ChatTurn(reply, log, note, via ?: "tool", confirm = res.pending?.question, ask = res.ask)
-    }
-
-    /**
-     * The model drives Loki Browser step by step: each tool result goes back to it until it answers
-     * in plain text, asks for his yes, or runs out of steps. Every step shows in the tool log.
-     */
-    private fun browse(
-        first: ToolCall, base: List<ChatMsg>, firstText: String, env: ToolEnv, llm: (List<ChatMsg>) -> LlmResult, via: String?,
-        note: String?, clock: () -> Long, runner: (ToolCall) -> com.loki.agent.brain.tools.ToolResult, userText: String,
-        caps: com.loki.agent.brain.tools.Caps,
-    ): ChatTurn {
-        val msgs = base.toMutableList()
-        val lines = mutableListOf<String>()
-        var call = first; var said = firstText; var sentAny = false; var okAny = false
-        for (step in 1..MAX_STEPS) {
-            val res = runner(call)
-            sentAny = sentAny || res.sent; okAny = okAny || res.ok
-            lines += "${call.pretty().removePrefix("> ")} · ${if (res.ok) "✓" else "✕"} ${res.status}"
-            if (res.pending != null || call.name !in com.loki.agent.brain.tools.BrowserTools.NAMES) {
-                val t = finish(call, res, via, note, clock)
-                return t.copy(tool = t.tool?.copy(lines = lines + (t.tool.lines)))
-            }
-            msgs += ChatMsg("assistant", said.trim())
-            msgs += ChatMsg("user", "TOOL RESULT ${call.name}: ${res.status}\n${res.reply.take(2500)}\n" +
-                "Reply with the next tool call as JSON, or answer him in plain text if the task is done or can't be done.")
-            val r = llm(msgs) as? LlmResult.Ok ?: break
-            val next = ToolParser.parse(r.text)
-            if (next == null) {
-                var text = Guard.clean(r.text.trim(), toolRan = okAny, userText = userText, caps = caps)
-                if (!sentAny && Guard.claimsSent(text)) text = Guard.NOT_SENT
-                return ChatTurn(text, ToolLog("> browser(${step} step${if (step > 1) "s" else ""})", okAny, if (sentAny) "SENT" else "OK · done", null, null, clock(), lines = lines), note, r.endpoint)
-            }
-            call = next; said = r.text
-        }
-        return ChatTurn(if (sentAny) "I stopped after $MAX_STEPS browser steps, boss. The send did go through." else "I stopped after $MAX_STEPS browser steps without finishing, boss. Nothing was sent.",
-            ToolLog("> browser($MAX_STEPS steps)", false, "STOPPED · step limit", null, null, clock(), lines = lines), note, via)
     }
 }

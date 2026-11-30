@@ -38,8 +38,8 @@ android {
         applicationId = "com.loki.agent"
         minSdk = 29
         targetSdk = 35
-        versionCode = 9
-        versionName = "1.6.2"
+        versionCode = 10
+        versionName = "1.7"
         // the offline model only runs on 64-bit ARM phones
         ndk { abiFilters += "arm64-v8a" }
         // Glyph key. Not needed on Nothing OS 4 (Android 16). "test" works in Glyph debug mode.
@@ -142,6 +142,8 @@ dependencies {
     testImplementation("org.json:json:20240303")
     testImplementation("org.robolectric:robolectric:4.14.1")
     testImplementation("androidx.test:core:1.6.1")
+    // headless-Chrome harness for the injected browser scripts (DevTools protocol over a WebSocket)
+    testImplementation("com.squareup.okhttp3:okhttp:4.12.0")
 }
 
 // The android jars Robolectric 4.14 asks for (sdk 34 for our tests, sdk 35 it loads as well).

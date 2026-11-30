@@ -52,9 +52,9 @@ class WhatsAppRegressionTest {
     @Test fun exactConversationOpensWhatsAppNeverLinkedIn() {
         val env = FakeToolEnv() // no accessibility, WhatsApp app not in the fake
         val turns = replay(env)
-        assertTrue(turns[1].reply, turns[1].reply.contains("can't see your WhatsApp"))
-        assertTrue(turns[1].reply, turns[1].reply.contains("Accessibility"))
-        assertTrue(turns[1].reply, turns[1].reply.contains("web.whatsapp.com"))
+        // 1.7: yes, through WhatsApp Web in Loki Browser (never the phone app)
+        assertTrue(turns[1].reply, turns[1].reply.contains("WhatsApp Web in Loki Browser"))
+        assertTrue(turns[1].reply, turns[1].reply.contains("not the phone app"))
         assertEquals("rule", turns[1].via)
         assertNotNull(turns[2].tool); assertTrue(turns[2].tool!!.ok)
         assertTrue(turns[2].tool!!.call, turns[2].tool!!.call.contains("web.whatsapp.com"))
@@ -93,17 +93,14 @@ class WhatsAppRegressionTest {
         assertFalse(t.reply, t.reply.contains("LinkedIn"))
     }
 
-    @Test fun openWhatsAppUsesTheAppWhenInstalled() {
-        val env = FakeToolEnv().apply { installed += "com.whatsapp" }
+    @Test fun openWhatsAppIsAlwaysWhatsAppWeb() {
+        val env = FakeToolEnv()
         val t = ChatCore.respond("open whatsapp", listOf(ChatMsg("user", "open whatsapp")), "sys", env, { error("model not needed") })
-        assertTrue(t.tool!!.ok); assertEquals(listOf("com.whatsapp"), env.appsOpened)
-        assertTrue(t.reply, t.reply.contains("Opening WhatsApp"))
-        assertTrue(t.reply, t.reply.contains("can't read"))
-        val env2 = FakeToolEnv()
-        val t2 = ChatCore.respond("open whatsapp", listOf(ChatMsg("user", "open whatsapp")), "sys", env2, { error("model not needed") })
-        assertTrue(t2.tool!!.ok); assertEquals(listOf("https://web.whatsapp.com/"), env2.opened)
-        val r = com.loki.agent.brain.tools.ToolRunner.run(ToolCall("open_app", mapOf("app" to "whatsapp", "to" to "+91 98765 43210")), env2)
-        assertTrue(r.ok); assertEquals("https://web.whatsapp.com/send?phone=919876543210", env2.opened.last())
+        assertTrue(t.tool!!.ok); assertEquals(listOf("https://web.whatsapp.com/"), env.opened)
+        assertTrue(t.reply, t.reply.contains("Loki Browser"))
+        // an old open_app call from the model becomes WhatsApp Web too, never the native app
+        val r = com.loki.agent.brain.tools.ToolRunner.run(ToolCall("open_app", mapOf("app" to "whatsapp", "to" to "+91 98765 43210")), env)
+        assertTrue(r.ok); assertEquals("https://web.whatsapp.com/send?phone=919876543210", env.opened.last())
     }
 
     @Test fun browserAndSearchRouting() {
@@ -113,10 +110,13 @@ class WhatsAppRegressionTest {
         assertEquals("web_search", route("search for cheap flights to goa")?.name)
         assertEquals("cheap flights to goa", route("search for cheap flights to goa")?.args?.get("query"))
         assertEquals("web_search", route("check the weather in chennai online")?.name)
-        assertEquals("open_app", route("open youtube")?.name)
+        assertEquals("open_url", route("open youtube")?.name)
+        assertEquals("browser_task", route("search lofi beats on youtube")?.name)
+        assertEquals("browser_task", route("open linkedin in your browser and check my notifications")?.name)
+        assertEquals("web_search", route("search lofi beats")?.name)
         assertEquals("open_url", route("check in your browser")?.name)
         assertTrue(route("check in your browser")!!.args.isEmpty())
-        assertEquals("dial", route("call 98765 43210")?.name)
+        assertTrue(Intents.route("call 98765 43210") is Intents.Route.Say)
         assertEquals(null, Intents.route("what's the capital of france"))
         assertEquals("add_reminder", Intents.guess("remind me to check whatsapp at 10", java.time.LocalDateTime.of(2026, 11, 30, 9, 0))?.name)
     }
@@ -132,9 +132,9 @@ class WhatsAppRegressionTest {
         }
         val d = Guard.clean("Boss, I can't make calls or browse websites.", false, "can you call", caps = caps)
         assertTrue(d, d.startsWith("Straight answer"))
-        assertTrue(d, d.contains("open the dialer"))
-        val o = Guard.clean("Sure, I can read your WhatsApp messages.", false, "read my whatsapp", caps = caps)
-        assertTrue(o, o.contains("can't see your WhatsApp"))
+        assertTrue(d, d.contains("Loki Browser"))
+        val o = Guard.clean("Sure, I can see your phone screen and notifications.", false, "what's on my screen", caps = caps)
+        assertTrue(o, o.startsWith("Straight answer"))
         val ok = "WhatsApp keeps chats end-to-end encrypted, so only the people in a chat can read it."
         assertEquals(ok, Guard.clean(ok, false, "is whatsapp safe", caps = caps))
     }
@@ -145,18 +145,17 @@ class WhatsAppRegressionTest {
         assertEquals(line, Guard.dropUnsolicited(line, "when should I play clash of clans"))
     }
 
-    @Test fun capabilityListFollowsPermissions() {
-        val off = Persona.chat("Mithilesh", "now", "", caps = Caps(screenControl = false))
-        assertTrue(off.contains("open apps on his phone"))
-        assertTrue(off.contains("read or tap inside other apps on the phone"))
-        assertTrue(off.contains("Accessibility is off"))
-        assertTrue(off.contains("open_app(app"))
-        assertTrue(off.contains("No unsolicited suggestions"))
-        assertFalse(off.contains("make calls,"))
-        val on = Persona.chat("Mithilesh", "now", "", caps = Caps(screenControl = true))
-        assertFalse(on.contains("Accessibility is off"))
-        assertTrue(on.contains("tap through apps"))
+    @Test fun capabilityListIsBrowserOnly() {
+        val p = Persona.chat("Mithilesh", "now", "")
+        assertTrue(p.contains("Loki works only inside Loki Browser"))
+        assertTrue(p.contains("browser_task(goal)"))
+        assertTrue(p.contains("whatsapp_message("))
+        assertTrue(p.contains("tap, read or open other apps on the phone"))
+        assertFalse(p.contains("open_app("))
+        assertFalse(p.contains("dial("))
+        assertFalse(p.contains("sms_message("))
+        assertTrue(p.contains("No unsolicited suggestions"))
         assertTrue(Persona.chat("Mithilesh", "now", " Tomorrow: 18:00 Clash of Clans").contains("for reference only"))
-        assertTrue(off.contains("boss"))
+        assertTrue(p.contains("boss"))
     }
 }

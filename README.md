@@ -4,7 +4,7 @@ An Android app that turns a spare phone into a personal assistant. I leave my No
 at home on charge with its own SIM, carry a basic feature phone, and Loki keeps me on schedule
 by SMS and missed-call rings. It also has a chat screen, an offline model that runs on the phone,
 image generation, a Pinterest pin planner, job alerts from my mail, a password vault, a video
-editor and hands-free voice control ("Hey Loki").
+editor and voice chat ("Hey Loki"). Since 1.7 Loki doesn't control the phone: anything it does happens inside Loki Browser.
 
 **Everything runs on the phone. No computer is needed.** (There is an old optional Mac bridge,
 off by default, see the end.)
@@ -75,6 +75,47 @@ older `com.loki.app`.
 
 No analytics, no trackers. The only network calls are to the model and image providers you set
 up, Hugging Face for the model download, and the sites you open in Loki Browser.
+
+## New in 1.7: Loki works only in its own browser
+
+I recorded 1.6.2 on the phone. Here is what actually happened:
+
+- **"now send hi message to mithilesh on whatsapp"** (Bypass on): the message *was* sent (two ticks at 12:17 in WhatsApp Web), but Loki said "Not sent". It checked for the sent bubble with `#main .message-out`. Loki Browser shows WhatsApp's narrow one-pane layout, and that layout has no `#main`.
+- **"send a message to mithilesh saying "hi" on whatsapp"**: the quotes went out as part of the message (`"hi"`), and Loki again said "Not sent".
+- **"say hi to mithilesh on whatsapp"**: no rule matched "say X to Y", so the on-device model picked `open_app(whatsapp)` and only opened the WhatsApp app.
+- **"... from your browser"**: about 35 s of on-device model time. The search and pick worked, then "the chat didn't open", because in the narrow layout the message box wasn't found in time.
+
+What changed:
+
+- **No phone control any more.** The accessibility services, opening other apps, dialer and SMS intents, the Contacts permission, the shopping/food/ride/maps app tools and game sessions (screen recording) are all gone. Loki acts only inside Loki Browser. Chat, memory, the offline model, reminders, pins, the vault and voice (now the same as typing in chat) stay.
+  - What I kept on purpose: Loki's own reminder side (SMS and ring to the feature phone, SMS commands, call screening). That is the agent phone texting *me*, not Loki driving other apps. Remove `SEND_SMS` / `CALL_PHONE` if you want it fully browser-only.
+- **Loki Browser is now an agent browser** (built like browser-use / Playwright agents):
+  - Every step, an injected script (`app/src/main/resources/loki/agent.js`) lists the interactive elements on the page. For each one it records an index, role, text, aria-label, placeholder, whether it's editable, whether it's a password/OTP/card field, and its position.
+  - The model answers with one action by index: click, type, clear, key, scroll, wait, navigate, back, read or done.
+  - Actions use real events. Clicks send pointer and mouse events. Typing uses `execCommand('insertText')` / `beforeinput`, so editors like WhatsApp's Lexical take it.
+  - If the page doesn't react, Loki falls back to a native tap (MotionEvent at the element's screen spot) or native typing (InputConnection / key events).
+  - After each action Loki waits for the page to settle and checks whether anything changed.
+  - There is a 25-step budget, with loop and stuck detection.
+  - Every step shows live, both in the chat ("browser › 3/25 · click [5] "Search" ✓") and on an orange strip in Loki Browser.
+  - In chat it is one tool, `browser_task(goal)`. "search lofi on youtube" and "open linkedin in your browser and check my notifications" go straight to it.
+- **WhatsApp recipe rebuilt against the recording** (`whatsapp.js`):
+  - It works in both the narrow and the wide layout.
+  - If a chat is already open, it goes back to the chat list first.
+  - It finds the message box by footer / aria-label "Type a message" / `data-tab=10`, or the lowest box on screen.
+  - Waits are longer (slow chat opens).
+  - If script input is ignored, it falls back to native taps and typing.
+  - It only says **Sent** when a *new* outgoing bubble with exactly your text shows a tick. It finds the bubble by `data-id="true_…"`, `.message-out` or the tick icons, whichever is there.
+  - A bubble still on the clock is reported as "waiting to send", not "sent".
+  - Quotes around the message are removed.
+  - "say hi to X on whatsapp" and "... from your browser" are understood without the model.
+- **Rules that didn't change:** never type into password / OTP / PIN / card fields; never press pay / buy / order / book. In *Ask for everything*, send / post / submit (and Enter in a chat box) wait for your yes. *Bypass* does them itself.
+- **Your WhatsApp Web login carries over.** Same WebView storage, same desktop user agent.
+- **Tests run in a real browser.** `WhatsAppWebChromeTest` and `BrowserAgentChromeTest` start headless Chrome set up like the phone (412 px wide, DPR 2.625) and run the same scripts and Kotlin code. They use three pages:
+  - the real WhatsApp Web login page (saved, scripts stripped, QR token removed)
+  - a WhatsApp stand-in whose editors ignore plain DOM edits like Lexical does (narrow/wide, slow, offline, "real taps only" variants)
+  - a small shop page with password/OTP fields, a Buy button and a Post button
+
+  My exact messages from the recordings are regression tests. These tests are skipped if Chrome isn't installed. CI has it.
 
 ## New in 1.6.2: Loki sends WhatsApp messages and drives Loki Browser
 
@@ -402,20 +443,13 @@ Calling the agent phone from the owner number = instant `TODAY`.
        (Google blocks sign-in inside app browsers).
    12. App info → Battery → **Unrestricted**. Nothing OS is strict about background apps; skip this
        and reminders will stop after a while.
-   13. App helper (only if you want the apps or game sessions): Settings → Accessibility →
-       Installed apps → **Loki app helper** → On. If it's greyed out, do the *Allow restricted
-       settings* step from 3 first.
-   14. CONFIG → Apps: switch on the apps you want Loki to use and set the food default. Then try
-       "navigate to <somewhere>" or "get milk from blinkit" in CHAT.
-   15. Voice (only if you want hands-free): CONFIG → Voice → **download** the speech model (38 MB),
-       **allow microphone**, switch on **"Hey Loki"**. Say "Hey Loki", wait for the beep, then
-       "what's on my agenda".
-   16. Hands-free helper (for taps, scrolling, typing and opening apps by voice): Settings →
-       Accessibility → Installed apps → **Loki hands-free** → On. It's separate from the app helper
-       and works in every app, but only acts while a voice command is running.
-   17. Optional: CONFIG → Bots for your own bots, CONFIG → Game for game sessions (needs a Gemini or
-       NVIDIA key for the vision part, and the CoC warning accepted for Clash of Clans), CONFIG →
-       Editor for the video editor.
+   13. Voice (optional): CONFIG → Voice → **download** the speech model (38 MB), **allow microphone**,
+       switch on **"Hey Loki"**. Say "Hey Loki", wait for the beep, then "what's on my agenda".
+       Voice is the same as typing in chat.
+   14. Loki Browser: open web.whatsapp.com once and log in (on the same phone use "Link with phone
+       number"). Log in to any other site you want Loki to work on. Optional: CONFIG → Bots, CONFIG → Editor.
+   (1.7 removed the old App helper / Hands-free accessibility steps, CONFIG → Apps and CONFIG → Game.
+   If you had them on, you can switch them off in Settings → Accessibility; the services no longer exist.)
 4. Also on Nothing OS: open recents and lock the Loki card (long press → Lock), and keep the
    Google Calendar account syncing on this phone. In Gmail settings keep notifications on for the
    inbox (Loki only sees mail that makes a notification).

@@ -1,7 +1,5 @@
 package com.loki.agent.brain.tools
 
-import com.loki.agent.apps.AppId
-import com.loki.agent.apps.AppKind
 import java.time.LocalDateTime
 
 /**
@@ -16,49 +14,7 @@ object Intents {
     private val AGENDA = Regex("""^(?:what'?s|what is|whats)\s+(?:on\s+)?(?:my\s+)?(?:schedule|agenda|plan)?\s*(?:for\s+)?(today|tomorrow)\??$""", RegexOption.IGNORE_CASE)
     private val JOBS = Regex("""\b(job|internship|application)s?\b.*\b(update|alert|news)s?\b|\bany (interview|shortlist|offer)s?\b""", RegexOption.IGNORE_CASE)
 
-    private val STORE = "(amazon|blinkit|zepto|instamart|swiggy instamart|swiggy|zomato)"
-    private val ORDER = Regex("""^(?:hey\s+)?(?:loki[,\s]+)?(?:please\s+)?(?:can you\s+|could you\s+)?(?:order|get|buy)\s+(?:me\s+|us\s+)?(?:an?\s+|some\s+)?(.+?)(?:\s+(?:from|on|via|in)\s+$STORE)?[.!?]?$""", RegexOption.IGNORE_CASE)
-    private val COMPARE = Regex("""^(?:please\s+)?(?:compare\s+(?:the\s+)?prices?\s+(?:of|for)\s+|(?:where is |what's |whats )?(?:the\s+)?(?:cheapest|best price (?:of|for))\s+)(.+?)[?.!]?$""", RegexOption.IGNORE_CASE)
-    private val RIDE = Regex("""^(?:please\s+)?(?:can you\s+)?(?:book|get|call|find)\s+(?:me\s+)?(?:an?\s+)?(cab|taxi|auto|bike|ride|uber|ola|rapido|uber go|mini|sedan)\s+to\s+(.+?)(?:\s+(?:on|via|with)\s+(uber|ola|rapido))?[.!?]?$""", RegexOption.IGNORE_CASE)
-    private val FARES = Regex("""^(?:how much (?:is|for) (?:an?\s+)?(?:cab|auto|bike|ride|uber|ola|rapido)\s+to|(?:cab|ride|auto)\s+(?:fares?|prices?)\s+to)\s+(.+?)\??$""", RegexOption.IGNORE_CASE)
-    private val NAV = Regex("""^(?:please\s+)?(?:navigate|take me|directions|drive me)\s+to\s+(.+?)(?:\s+(?:by|on)\s+(walk|walking|bike|cycle|two-wheeler|scooter|car))?[.!?]?$""", RegexOption.IGNORE_CASE)
-    private val ETA_Q = Regex("""^(?:how long|how far|eta)\s+(?:to|will it take to (?:get|reach) to|is it to|to reach)\s+(.+?)\??$""", RegexOption.IGNORE_CASE)
-    private val PLACES = Regex("""^(?:find|show|search)\s+(?:me\s+)?(?:some\s+|a\s+)?(.+?)\s+(?:near me|nearby|around here|close by)[?.!]?$""", RegexOption.IGNORE_CASE)
-    private val FOODY = Regex("""\b(pizza|burger|biryani|dosa|idli|momos|noodles|pasta|sandwich|rolls?|shawarma|paneer|chicken|thali|dinner|lunch|breakfast|food|meal|cake|ice cream|coffee|tea|juice|fries|wrap|kebab|tikka)\b""", RegexOption.IGNORE_CASE)
-
-    /** App requests ("order me a pizza", "book a cab to X") when those apps are switched on. */
-    private fun appGuess(t: String, apps: Set<AppId>): ToolCall? {
-        if (apps.isEmpty()) return null
-        fun on(k: AppKind) = apps.any { it.kind == k }
-        NAV.find(t)?.let { if (on(AppKind.MAPS)) return ToolCall("navigate", buildMap { put("to", it.groupValues[1]); if (it.groupValues[2].isNotEmpty()) put("mode", it.groupValues[2]) }) }
-        ETA_Q.find(t)?.let { if (on(AppKind.MAPS)) return ToolCall("eta", mapOf("to" to it.groupValues[1])) }
-        PLACES.find(t)?.let { if (on(AppKind.MAPS)) return ToolCall("find_places", mapOf("query" to it.groupValues[1])) }
-        RIDE.find(t)?.let { m ->
-            if (!on(AppKind.RIDE)) return null
-            val kind = m.groupValues[1].lowercase()
-            val app = AppId.find(m.groupValues[3]) ?: AppId.find(kind)?.takeIf { it.kind == AppKind.RIDE }
-            val type = kind.takeIf { it in setOf("auto", "bike", "mini", "sedan", "uber go") }
-            return if (app != null) ToolCall("book_ride_prepare", buildMap { put("app", app.name.lowercase()); put("to", m.groupValues[2]); type?.let { put("type", it) } })
-            else ToolCall("ride_quote", buildMap { put("to", m.groupValues[2]); type?.let { put("type", it) } })
-        }
-        FARES.find(t)?.let { if (on(AppKind.RIDE)) return ToolCall("ride_quote", mapOf("to" to it.groupValues[1])) }
-        COMPARE.find(t)?.let { if (on(AppKind.QUICK) || on(AppKind.SHOP)) return ToolCall("compare_prices", mapOf("query" to it.groupValues[1])) }
-        ORDER.find(t)?.let { m ->
-            val what = m.groupValues[1].trim(); val store = AppId.find(m.groupValues[2])
-            if (what.split(' ').size > 8) return null
-            return when {
-                store != null && store.kind == AppKind.FOOD && store in apps -> ToolCall("food_search", mapOf("query" to what, "app" to store.name.lowercase()))
-                store != null && store in apps -> ToolCall("search_products", mapOf("query" to what, "store" to store.name.lowercase()))
-                store == null && FOODY.containsMatchIn(what) && on(AppKind.FOOD) -> ToolCall("food_search", mapOf("query" to what))
-                store == null && on(AppKind.QUICK) -> ToolCall("search_products", mapOf("query" to what))
-                store == null && on(AppKind.SHOP) -> ToolCall("search_products", mapOf("query" to what, "store" to "amazon"))
-                else -> null
-            }
-        }
-        return null
-    }
-
-    fun guess(text: String, now: LocalDateTime, apps: Set<AppId> = emptySet()): ToolCall? {
+    fun guess(text: String, now: LocalDateTime): ToolCall? {
         val t = text.trim().replace(Regex("\\s+"), " ")
         R1.find(t)?.let { m ->
             val day = m.groupValues[2].ifBlank { m.groupValues[4] }
@@ -70,7 +26,7 @@ object Intents {
         }
         AGENDA.find(t)?.let { return ToolCall("read_agenda", mapOf("date" to it.groupValues[1].lowercase())) }
         if (t.length < 80 && JOBS.containsMatchIn(t)) return ToolCall("list_jobs", mapOf("days" to "7"))
-        return appGuess(t, apps)
+        return null
     }
 
     private fun reminder(what: String, time: String, day: String): ToolCall {
@@ -113,20 +69,25 @@ object Intents {
     fun route(text: String, earlier: List<String> = emptyList(), caps: Caps = Caps()): Route? {
         message(text)?.let { return Route.Call(it) }
         val t = tidy(text)
-        if (t.isEmpty() || t.length > 140 || Regex("""\b(and then|then|after that)\b""").containsMatchIn(t)) return null
+        if (t.isEmpty() || t.length > 200) return null
         val target = Targets.find(t)
         val url = Targets.url(t)
 
-        DIAL.find(t)?.let { return Route.Call(ToolCall("dial", mapOf("number" to it.groupValues[1].filter { c -> c.isDigit() || c == '+' }))) }
+        if (DIAL.containsMatchIn(t) || CALL.containsMatchIn(t)) return Route.Say("I don't control the phone any more, boss, so I can't dial or place calls. Tap the number yourself.")
 
         ABILITY.find(t)?.let { m ->
             val what = m.groupValues[2]
             val tg = Targets.find(what)
             if (tg != null && !BROWSER.containsMatchIn(t)) {
-                return if (m.groupValues[1] == "open") Route.Call(openCall(tg, false))
+                return if (m.groupValues[1] == "open") Route.Call(openCall(tg, true))
                 else Route.Say(Targets.cantRead(tg, caps))
             }
         }
+
+        // a job inside a site: "search lofi on youtube", "open linkedin in your browser and check my notifications"
+        task(text, t, target, url)?.let { return Route.Call(it) }
+        // other chained requests go to the model whole, so no half of them is dropped
+        if (Regex("""\b(and then|then|after that)\b""").containsMatchIn(t)) return null
 
         if (BROWSER.containsMatchIn(t) && LOOK.containsMatchIn(t)) {
             val ruled = Targets.ruledOut(t)
@@ -163,9 +124,31 @@ object Intents {
         return null
     }
 
-    private fun openCall(t: Target, browser: Boolean): ToolCall =
-        if (!browser && t.packages.isNotEmpty()) ToolCall("open_app", mapOf("app" to t.key))
-        else ToolCall("open_url", mapOf("url" to (t.web ?: "")))
+    /** Loki has no phone apps since 1.7: opening anything means its website in Loki Browser. */
+    @Suppress("UNUSED_PARAMETER")
+    private fun openCall(t: Target, browser: Boolean): ToolCall = ToolCall("open_url", mapOf("url" to (t.web ?: "")))
+
+    private val TASK_VERB = Regex("""\b(click|type|fill|search|find|look for|play|reply|post|scroll|read|check|tell me|show me|see what|what does|what's new|whats new|latest|sign|like|follow|add|write|go through|summari[sz]e|compare|download)\b""")
+    private val CALL = Regex("""^(?:call|ring|phone|video call)\s+(?!me\b)\w+(?:\s+\w+)?(?:\s+on\s+\w+)?$""")
+
+    /**
+     * Multi-step jobs on a site become one browser_task for the agent loop. Only when he clearly
+     * names a site or the browser AND asks for something beyond opening it.
+     */
+    private fun task(raw: String, t: String, target: Target?, url: String?): ToolCall? {
+        val site = target?.web != null || url != null
+        if (!site && !BROWSER.containsMatchIn(t)) return null
+        val tidyNoSite = t.replace(BROWSER_WORDS, " ")
+        val verb = TASK_VERB.find(tidyNoSite) ?: return null
+        val chained = Regex("""\b(and|then|after that)\b""").containsMatchIn(t)
+        // "... on youtube": the job happens on a named site (not "on your browser")
+        val onSite = Regex("""\b(?:on|in|at|from)\s+(?:the\s+|my\s+)?(\S+)""").findAll(tidyNoSite)
+            .any { m -> Targets.find(m.groupValues[1]) != null || Targets.url(m.groupValues[1]) != null }
+        // "search X" alone is a Google search (cheaper, no model loop); "search X on youtube" is a task
+        if (verb.value == "search" && !onSite && !chained) return null
+        if (!chained && !onSite) return null
+        return ToolCall("browser_task", mapOf("goal" to raw.trim()))
+    }
 
     /** Which app or site an opening tool call points at. */
     fun targetOf(call: ToolCall): String? {
@@ -202,6 +185,8 @@ object Intents {
     // ---- messages: "send hi message to mithilesh on whatsapp", "tell X that ...", "sms X ..." ----
 
     private val LEAD = Regex("""^(?:(?:now|ok|okay|hey|hi loki|yo|so|and|also|then|please|pls|plz|mate|bro|boss|loki|just)[\s,]+)*(?:can you |could you |will you |would you |pls |please )?""", RegexOption.IGNORE_CASE)
+    private val VIA_BROWSER = Regex("""\s+(?:from|on|in|using|via|through|with)\s+(?:your|the|my|loki'?s?)?\s*(?:loki\s+)?(?:browser|chrome)\b""", RegexOption.IGNORE_CASE)
+    private val SAY = Regex("""^(?:say|wish)\s+["“']?(.+?)["”']?\s+to\s+(.+?)$CH?$""", RegexOption.IGNORE_CASE)
     private val TAIL = Regex("""[\s,]*(?:\b(?:mate|bro|boss|please|pls|plz|now|for me|right now|quickly)\b[\s,.!]*)*[.!]*$""", RegexOption.IGNORE_CASE)
     private val PREFIX = Regex("""^(?:open|go to|use|launch)\s+(?:the\s+)?(?:whatsapp(?:\s+web)?|web\.whatsapp\.com|loki browser|the browser|your browser|browser)(?:\s+(?:on|in|using|via)\s+(?:your|the|loki'?s?|my)?\s*(?:loki\s+)?(?:browser|chrome))?\s*(?:,|and|then|and then)\s+""", RegexOption.IGNORE_CASE)
     private const val CH = """(?:\s+(?:on|via|in|through|using|over|by)\s+(?:the\s+|my\s+|your\s+)?(whatsapp(?:\s+web)?|wa|sms|text(?: message)?|messages?|loki browser|browser))"""
@@ -215,12 +200,34 @@ object Intents {
         t = LEAD.replaceFirst(t, "")
         t = PREFIX.replaceFirst(t, "")
         t = TAIL.replace(t, "").trim()
+        // "... on whatsapp from your browser": WhatsApp always goes through Loki Browser anyway
+        val viaBrowser = VIA_BROWSER.containsMatchIn(t)
+        t = VIA_BROWSER.replace(t, "").trim()
+        t = TAIL.replace(t, "").trim()
         if (t.length > 300) return null
+        message0(t, viaBrowser)?.let { c ->
+            val a = LinkedHashMap(c.args)
+            a["text"]?.let { a["text"] = Messaging.unquote(it) }
+            a["to"]?.let { a["to"] = Messaging.unquote(it) }
+            if (a["text"].isNullOrBlank() || a["to"].isNullOrBlank()) return null
+            return ToolCall(c.name, a)
+        }
+        return null
+    }
+
+    private fun message0(t: String, viaBrowser: Boolean): ToolCall? {
         fun channel(vararg c: String?): String {
             val all = c.filterNotNull().joinToString(" ").lowercase()
             return if (Regex("""\b(sms|text|messages?)\b""").containsMatchIn(all) && !all.contains("whatsapp")) "sms_message" else "whatsapp_message"
         }
         fun clean(who: String) = who.trim().removePrefix("my ").trim().removeSuffix(" on").trim()
+        // "say hi to mithilesh on whatsapp" (needs a channel, or "from your browser")
+        SAY.find(t)?.let { m ->
+            val who = clean(m.groupValues[2])
+            if (m.groupValues[3].isEmpty() && !viaBrowser) return null
+            if (who.split(' ').size > 4 || who.lowercase() in setOf("me", "you", "loki", "us", "him", "her", "them")) return null
+            return ToolCall(channel(m.groupValues[3]), linkedMapOf("to" to who, "text" to m.groupValues[1].trim()))
+        }
         M1.find(t)?.let { m ->
             val texty = if (Regex("""^\S+\s+(?:a\s+|an\s+)?text\b""", RegexOption.IGNORE_CASE).containsMatchIn(t)) "text" else null
             return ToolCall(channel(m.groupValues[1], m.groupValues[4], texty), linkedMapOf("to" to clean(m.groupValues[2]), "text" to m.groupValues[3].trim()))

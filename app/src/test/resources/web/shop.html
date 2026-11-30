@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Toy Shop</title>
+<style>body{font-family:sans-serif;margin:8px} button,input,textarea{font-size:16px;margin:4px} .card{border:1px solid #ccc;padding:6px;margin:6px 0}
+ .spacer{height:1400px}</style></head>
+<body>
+<h1>Toy Shop</h1>
+<form id="f"><input id="q" type="search" placeholder="Search products" aria-label="Search products"><button type="submit">Search</button></form>
+<div id="results"></div>
+<h2>Sign in</h2>
+<input id="user" type="text" placeholder="Email">
+<input id="pw" type="password" placeholder="Password">
+<input id="otp" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="Enter OTP">
+<h2>Comments</h2>
+<div id="comments"></div>
+<textarea id="c" placeholder="Write a comment" aria-label="Write a comment"></textarea>
+<button id="post">Post</button>
+<button id="stubborn" aria-label="Show more reviews">Show more reviews</button>
+<div id="reviews"></div>
+<div class="spacer"></div>
+<p id="footer">Footer: free delivery over 499</p>
+<script>
+window.__bought=false; window.__posted=[];
+document.getElementById('f').addEventListener('submit',function(e){ e.preventDefault();
+  var q=document.getElementById('q').value.trim(); var r=document.getElementById('results'); r.innerHTML='';
+  setTimeout(function(){
+    r.appendChild(Object.assign(document.createElement('h2'),{textContent:'Results for '+q}));
+    [['Lofi Headphones X1','₹1,299'],['Lofi Headphones Mini','₹899']].forEach(function(p){
+      var d=document.createElement('div'); d.className='card'; d.innerHTML='<b>'+p[0]+'</b> <span>'+p[1]+'</span> ';
+      var add=document.createElement('button'); add.textContent='Details'; d.appendChild(add);
+      var buy=document.createElement('button'); buy.textContent='Buy now'; buy.onclick=function(){window.__bought=true}; d.appendChild(buy);
+      r.appendChild(d); });
+  },400);
+});
+document.getElementById('post').addEventListener('click',function(){ var t=document.getElementById('c'); if(!t.value.trim())return;
+  window.__posted.push(t.value); var p=document.createElement('p'); p.textContent=t.value; document.getElementById('comments').appendChild(p); t.value=''; });
+/* only a real (trusted) tap opens the reviews, like some sites */
+document.getElementById('stubborn').addEventListener('click',function(e){ if(!e.isTrusted) return; document.getElementById('reviews').textContent='Review: great bass, 4.5 stars'; });
+</script></body></html>

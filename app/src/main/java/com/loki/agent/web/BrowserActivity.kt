@@ -18,6 +18,8 @@ import androidx.activity.ComponentActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.loki.agent.agent.Agent
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 
 /**
  * Loki Browser. Log in to each site once here (cookies are kept, Loki never sees the
@@ -71,6 +73,18 @@ class BrowserActivity : ComponentActivity() {
             }
         }
         root.addView(url)
+
+        // live agent strip: every step Loki takes in this browser shows here as it happens
+        val agentLine = HudViews.status(android.widget.TextView(this)).apply {
+            setTextColor(0xFFFF8A1F.toInt()); setPadding(24, 6, 24, 6); visibility = android.view.View.GONE
+        }
+        root.addView(agentLine)
+        lifecycleScope.launch {
+            StepFeed.now.collect { l ->
+                agentLine.text = l?.let { "LOKI › $it" } ?: ""
+                agentLine.visibility = if (l == null) android.view.View.GONE else android.view.View.VISIBLE
+            }
+        }
 
         web = WebView(this)
         Web.setup(web, desktop = true)

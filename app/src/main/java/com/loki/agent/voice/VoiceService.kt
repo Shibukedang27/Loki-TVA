@@ -1,7 +1,6 @@
 package com.loki.agent.voice
 
 import android.Manifest
-import android.accessibilityservice.AccessibilityService
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -49,7 +48,7 @@ import java.util.concurrent.TimeUnit
 /**
  * Hands-free Loki: listens offline for "Hey Loki", then for a command, and answers out loud.
  * Everything you say is recognised on the phone (Vosk); only the command text goes to the chat model,
- * same as typing it. Taps and typing go through HandsFreeAccess and PhoneSafety.
+ * same as typing it. Loki doesn't control the phone: anything it does happens in Loki Browser.
  */
 class VoiceService : Service() {
     companion object {
@@ -309,63 +308,12 @@ class VoiceService : Service() {
         }
     }
 
-    private fun access(): HandsFreeAccess? = HandsFreeAccess.instance?.takeIf { s.voiceControl }
-
-    private fun needAccess() = say("I need the hands-free helper for that. Turn it on in CONFIG, Voice.")
-
+    /** Voice is just another way to type to the chat. Loki doesn't control the phone; it acts in Loki Browser. */
     private fun handle(text: String) {
         Agent.log(this).add("voice", "Heard: \"${text.take(80)}\"")
         val cmd = VoiceCommands.parse(text) ?: return
-        val a = access()
-        when (cmd) {
-            VoiceCmd.Stop -> say(Speakable.STOPPED)
-            is VoiceCmd.Open -> openApp(cmd.app)
-            is VoiceCmd.Scroll -> if (a == null) needAccess() else a.scroll(cmd.down)
-            VoiceCmd.Back -> if (a == null) needAccess() else a.global(AccessibilityService.GLOBAL_ACTION_BACK)
-            VoiceCmd.Home -> if (a == null) needAccess() else a.global(AccessibilityService.GLOBAL_ACTION_HOME)
-            VoiceCmd.Recents -> if (a == null) needAccess() else a.global(AccessibilityService.GLOBAL_ACTION_RECENTS)
-            VoiceCmd.Notifications -> if (a == null) needAccess() else a.global(AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS)
-            VoiceCmd.ReadScreen -> if (a == null) needAccess() else a.readable().let { lines ->
-                say(if (lines.isEmpty()) "I can't read anything on this screen." else Speakable.of(lines.take(8).joinToString(". ")))
-            }
-            is VoiceCmd.Tap -> if (a == null) needAccess() else tapByVoice(a, cmd.label)
-            is VoiceCmd.Type -> if (a == null) needAccess() else if (!a.typeFocused(cmd.text)) say("I couldn't type there. It may be a password or OTP box, or there's no text box.")
-            is VoiceCmd.Task -> if (a == null) needAccess() else {
-                say("On it.")
-                val r = PhoneAgent(AndroidPhoneIo(a)).run(cmd.goal)
-                Agent.log(this).add("voice", "Phone task \"${cmd.goal.take(60)}\": ${if (r.ok) "done" else "stopped"} in ${r.steps} steps · ${r.log.takeLast(4).joinToString("; ")}")
-                say(r.say)
-            }
-            is VoiceCmd.Chat -> chat(cmd.text)
-        }
-    }
-
-    private fun tapByVoice(a: HandsFreeAccess, label: String) {
-        val r = a.tapLabel(label)
-        when {
-            r == "ok" -> {}
-            r == "never" -> say(Speakable.CANT_PAY)
-            r.startsWith("ask:") -> {
-                val id = r.split(':')[1].toInt(); val l = r.substringAfter(':').substringAfter(':')
-                if (AndroidPhoneIo(a).confirm("Tap \"${l.take(40)}\"?")) a.tap(id) else say("Okay, leaving it.")
-            }
-            else -> say("I don't see \"$label\" on the screen.")
-        }
-    }
-
-    private fun launcherApps(): List<Pair<String, String>> {
-        val pm = packageManager
-        return pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
-            .map { it.loadLabel(pm).toString() to it.activityInfo.packageName }.distinctBy { it.second }
-    }
-
-    private fun openApp(name: String): Boolean {
-        val hit = AppNames.best(name, launcherApps())
-        if (hit == null) { say("I can't find an app called $name."); return false }
-        val i = packageManager.getLaunchIntentForPackage(hit.second)?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) ?: return false
-        // starting an activity from the background is only allowed through the accessibility service
-        val ctx: Context = HandsFreeAccess.instance ?: com.loki.agent.apps.LokiAccess.instance ?: this
-        return try { ctx.startActivity(i); say("Opening ${hit.first}."); true } catch (e: Exception) { say("Android blocked opening ${hit.first}. Turn on the hands-free helper."); false }
+        if (cmd == VoiceCmd.Stop) { say(Speakable.STOPPED); return }
+        chat((cmd as? VoiceCmd.Chat)?.text ?: text.trim())
     }
 
     private fun chat(text: String) {
@@ -401,39 +349,7 @@ class VoiceService : Service() {
         } finally { Thread.sleep(250); speaking = false }
     }
 
-    /** The phone as the agent sees it. */
-    private inner class AndroidPhoneIo(private val a: HandsFreeAccess) : PhoneIo {
-        override fun snapshot() = a.snapshot()
-        override fun tap(id: Int) = a.tap(id)
-        override fun tapXY(x: Float, y: Float) = a.tapXY(x, y)
-        override fun type(id: Int, text: String) = a.type(id, text)
-        override fun scroll(down: Boolean) = a.scroll(down)
-        override fun back() = a.global(AccessibilityService.GLOBAL_ACTION_BACK)
-        override fun home() = a.global(AccessibilityService.GLOBAL_ACTION_HOME)
-        override fun open(app: String) = openApp(app)
-        override fun pause(ms: Long) { var left = ms; while (left > 0 && !stopTask) { Thread.sleep(minOf(left, 100)); left -= 100 } }
-        override fun think(prompt: String): String? {
-            val r = com.loki.agent.brain.Brain.chat(this@VoiceService, listOf(ChatMsg("system", "You drive an Android phone one step at a time. Reply with one JSON object only."), ChatMsg("user", prompt)), 120)
-            return (r as? LlmResult.Ok)?.text
-        }
-        override fun look(prompt: String): String? {
-            if (!s.voiceVision) return null
-            val target = visionTarget() ?: return null
-            val shot = a.screenshot() ?: return null
-            return VisionClient.ask(target, prompt, shot)
-        }
-        override fun confirm(question: String): Boolean {
-            say(question)
-            results.clear(); mode = Mode.CONFIRM
-            val t = results.poll(7, TimeUnit.SECONDS)
-            mode = Mode.BUSY
-            val yes = t != null && VoiceCommands.isYes(t)
-            Agent.log(this@VoiceService).add("voice", "Asked \"${question.take(50)}\" → ${t ?: "no answer"} (${if (yes) "yes" else "no"})")
-            return yes
-        }
-        override fun say(text: String) = this@VoiceService.say(text)
-        override fun stopRequested() = stopTask
-    }
+
 
     private fun visionTarget(): VisionClient.Target? = when (s.gameVisionProvider) {
         "NVIDIA" -> s.nvidiaKey.takeIf { it.isNotBlank() }?.let { VisionClient.Target(VisionClient.NVIDIA_URL, it, s.gameVisionModel.ifBlank { VisionClient.NVIDIA_MODEL }) }

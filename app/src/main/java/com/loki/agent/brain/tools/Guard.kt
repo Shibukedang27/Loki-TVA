@@ -42,16 +42,16 @@ object Guard {
     )
 
     const val HONEST = "I haven't actually done that, boss. I only act through my tools: reminders, your agenda, " +
-        "pins, images, opening apps and websites, web search and job updates. Tell me which one you want and I'll run it for real."
+        "pins, images, Loki Browser (any website, WhatsApp Web), web search and job updates. Tell me which one you want and I'll run it for real."
 
     /**
      * Lines that contradict what Loki can really do ([caps]): denying tools it has ("I can't browse",
      * "I can't make calls" when the dialer tool exists) or claiming things it can't ("I can see your messages").
      */
     private val DENIES = Regex("""\b(?:can'?t|cannot|can not|unable to|not able to|no way to|don'?t have (?:the )?(?:ability|capability|access|means) to|do not have (?:the )?(?:ability|capability|access) to|lack the (?:ability|capability) to)\s+(?:\w+\s+){0,4}?""" +
-        """(browse|browser|surf|use the internet|access the internet|go online|access (?:other )?websites|open (?:apps?|links?|websites?|sites?|urls?|whatsapp|the browser)|search the web|make (?:phone )?calls|call (?:anyone|people|someone))\b""", I)
+        """(browse|browser|surf|use the internet|access the internet|go online|access (?:other )?websites|open (?:apps?|links?|websites?|sites?|urls?|whatsapp|the browser)|search the web|send (?:whatsapp )?messages on whatsapp|use whatsapp)\b""", I)
     private val NO_BROWSER = Regex("""\b(don'?t|do not) have (?:a |any )?(browser|internet access|web access)\b""", I)
-    private val OVERCLAIMS = Regex("""\bI(?:'ll| will| can| could)?\s+(?:also\s+|now\s+|still\s+)?(?:see|read|check|access|view|monitor|go through|look at)\s+(?:all\s+)?(?:of\s+)?(?:your|his|the)\s+(?:\w+\s+){0,2}?(messages|chats|whatsapp|dms|inbox|emails?|texts|sms|conversations|screen|notifications)\b""", I)
+    private val OVERCLAIMS = Regex("""\bI(?:'ll| will| can| could)?\s+(?:also\s+|now\s+|still\s+)?(?:see|read|check|access|view|monitor|go through|look at)\s+(?:all\s+)?(?:of\s+)?(?:your|his|the)\s+(?:\w+\s+){0,2}?(texts|sms|screen|phone|notifications|apps)\b""", I)
     private val NO_ACCESS = Regex("""\b(?:I|you)\s+(?:can|could)\s*,?\s*(?:however,?\s+)?access (?:other |any )?(?:websites|sites)\b[^.]*\b(?:but|though)\b""", I)
 
     fun contradictsCaps(text: String, caps: Caps): Boolean =
@@ -60,9 +60,7 @@ object Guard {
     /** The honest version, built from what's switched on. Names the app he asked about when there is one. */
     fun capsReply(caps: Caps, userText: String = ""): String {
         val t = Targets.find(userText)
-        val head = if (t != null && t.private) Targets.cantRead(t, caps)
-        else if (t != null) "Straight answer, boss: I can open ${t.label}" + (if (t.packages.isNotEmpty() && t.web != null) " as an app or as ${t.host} in Loki Browser" else "") + ", but I can't see inside it."
-        else "Straight answer, boss:"
+        val head = if (t != null) Targets.cantRead(t, caps) else "Straight answer, boss:"
         return "$head " + caps.line().replaceFirstChar { it.uppercase() }
     }
 
@@ -82,8 +80,8 @@ object Guard {
     }
 
     const val NO_ORDERS = "I can't do that, boss. I have no food, ride, payment or shopping tools switched on, so nothing was ordered, " +
-        "booked or paid, and there's no confirmation or ETA. I can set a reminder for it, or you can switch on the apps in " +
-        "CONFIG → Apps so I can find it and fill the cart for you to pay."
+        "booked or paid, and there's no confirmation or ETA. I can open the site in Loki Browser so you can do it yourself, " +
+        "or set a reminder for it."
 
     const val NO_PERSONAL = "I don't know that detail, boss, and I won't make it up. If you want me to use your address " +
         "or anything personal, type it here yourself."

@@ -25,6 +25,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -121,6 +122,7 @@ fun ChatScreen(modifier: Modifier) {
         items.replaceAll { it.copy(fresh = false) }
         items += ChatItem("user", text.trim())
         busy = true
+        com.loki.agent.web.StepFeed.clear()
         loading = LOADING.random()
         status = ""
         Glyph.pulse(ctx, true)
@@ -153,13 +155,8 @@ fun ChatScreen(modifier: Modifier) {
     }
 
     var mode by remember { mutableStateOf(settings.chatMode) }
-    val askContacts = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        // carry on with what he asked once Contacts is allowed
-        val last = items.lastOrNull { it.role == "user" }?.text
-        if (granted && last != null) send(last) else if (!granted) items += ChatItem("assistant", "No Contacts access, so I can't look up numbers. Give me the number instead, boss.")
-    }
+    // live browser-agent steps ("3/25 · click [5] "Send" ✓") while Loki works in Loki Browser
+    val liveStep by com.loki.agent.web.StepFeed.now.collectAsState()
 
     LaunchedEffect(items.size, busy) { if (items.isNotEmpty()) list.animateScrollToItem(items.size - 1 + if (busy) 1 else 0) }
     LaunchedEffect(Unit) { ChatHistory.pending?.let { ChatHistory.pending = null; send(it) } }
@@ -191,7 +188,7 @@ fun ChatScreen(modifier: Modifier) {
                 ) { Text(label, style = Hud.mono.copy(color = if (on) Hud.Black else col, fontSize = 11.sp, letterSpacing = 1.sp)) }
             }
         }
-        if (mode == "bypass") HudLabel("bypass: whatsapp messages send without asking. passwords, otps, cards, pay and order buttons stay off-limits.",
+        if (mode == "bypass") HudLabel("bypass: loki sends whatsapp messages and presses send/post in loki browser without asking. passwords, otps, cards, pay and order buttons stay off-limits.",
             Modifier.padding(top = 4.dp), color = Orange, size = 10.sp)
         Row(Modifier.padding(vertical = 8.dp).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
             (listOf("" to "AUTO") + settings.providerOrder.map { it.name to it.label.uppercase() }).forEach { (k, label) ->
@@ -211,15 +208,13 @@ fun ChatScreen(modifier: Modifier) {
                     HudBtn("send it", kind = HudKind.Red) { send("yes") }
                     HudBtn("cancel") { send("no") }
                 }
-                if (latest && m.ask == "contacts") Row(Modifier.padding(top = 6.dp)) {
-                    HudBtn("allow contacts", kind = HudKind.Red) { askContacts.launch(android.Manifest.permission.READ_CONTACTS) }
-                }
             } }
             if (busy) item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     HudSpinner(14.dp)
                     Text("  PROCESSING… ${loading.uppercase()}", style = Hud.mono.copy(color = Hud.RedText, fontSize = 11.sp, letterSpacing = 1.2.sp))
                 }
+                liveStep?.let { HudLogLine("browser › $it", Modifier.padding(top = 4.dp), Hud.Fg) }
             }
         }
         if (status.isNotEmpty()) HudLabel(status, Modifier.padding(top = 4.dp), size = 10.sp)

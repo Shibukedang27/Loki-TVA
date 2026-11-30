@@ -74,7 +74,8 @@ class BotsTest {
 
     @Test fun toolScope() {
         val shop = store.create(BotTemplates.byKey("shop")!!)
-        assertTrue(BotScope.allowed(shop, "compare_prices"))
+        assertTrue(BotScope.allowed(shop, "browser_task"))
+        assertFalse(BotScope.allowed(shop, "compare_prices"))
         assertFalse(BotScope.allowed(shop, "post_next_pin"))
         assertFalse(BotScope.allowed(shop, "handoff"))
         assertTrue(BotScope.allowed(store.main(), "handoff"))
@@ -133,12 +134,9 @@ class BotsTest {
         assertFalse(t.reply.contains("placed your order"))
     }
 
-    @Test fun gameToolGoesToTheGameRunner() {
-        val g = store.create(BotTemplates.byKey("game")!!)
-        var ran = 0
-        val res = runner { _, _ -> ran++; ToolResult(true, "OK · recorded 10 min", "Session done.") }
-            .tool(g, com.loki.agent.brain.tools.ToolCall("game_session", mapOf("game" to "minecraft")))
-        assertTrue(res.ok); assertEquals(1, ran)
+    @Test fun noGameBotAnyMore() {
+        // 1.7: game sessions needed screen recording and phone control, so the template is gone
+        assertNull(BotTemplates.byKey("game"))
     }
 
     @Test fun scheduleParsing() {

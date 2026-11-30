@@ -29,9 +29,7 @@ import com.loki.agent.web.BrowserActivity
 val CONFIG_PAGES = listOf(
     "Settings" to "Owner number, reminders, model chain and keys, pins, Glyph",
     "Setup" to "Permissions and first-run checks",
-    "Apps" to "Shopping, food, rides and Maps: what Loki may open, the app helper",
     "Bots" to "Your bots: tools, schedules, caps, audit log",
-    "Game" to "Game sessions: record, play and cut a short",
     "Editor" to "Video editor: timeline, speed ramps, captions, music, export",
     "Voice" to "Hands-free: \"Hey Loki\", spoken replies, phone control",
     "Agenda" to "Calendar and reminders for the next few days",
@@ -59,9 +57,7 @@ fun ConfigScreen(modifier: Modifier, activity: FragmentActivity, page: String, b
             when (page) {
                 "Settings" -> SettingsScreen(m) { open(it) }
                 "Setup" -> SetupScreen(m, openSettings = { open("Settings") }, openPage = { open(it) })
-                "Apps" -> AppsScreen(m)
                 "Bots" -> BotsScreen(m, botArg)
-                "Game" -> GameScreen(m)
                 "Editor" -> EditorScreen(m)
                 "Voice" -> VoiceScreen(m)
                 "Agenda" -> AgendaScreen(m)

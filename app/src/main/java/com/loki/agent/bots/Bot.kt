@@ -61,7 +61,7 @@ data class Bot(
 /** Starting points on the Bots screen. */
 object BotTemplates {
     private val PINS = setOf("plan_pins", "pin_queue", "post_next_pin", "make_image")
-    private val SHOP = setOf("search_products", "compare_prices", "food_search", "add_to_cart", "open_cart")
+    private val SHOP = setOf("browser_task", "web_search", "open_url")
 
     val FRIDAY = Bot(
         Bot.MAIN_ID, "FRIDAY", "◉",
@@ -74,13 +74,11 @@ object BotTemplates {
         Bot("", "Job Watcher", "◇", "Loki's job bot: watches internship and job updates and sums them up with what to do next. Direct and honest.",
             tools = setOf("list_jobs", "add_reminder", "read_agenda", "open_site"), schedule = "weekdays 18:30",
             task = "List job updates from the last 2 days and remind me of anything with a deadline.", template = "jobs", dailyCap = 10),
-        Bot("", "Shopper", "◈", "Loki's shopping bot: finds things, compares prices across apps and fills carts. Never pays, never orders: he taps Pay himself.",
+        Bot("", "Shopper", "◈", "Loki's shopping bot: finds things and compares prices on shopping sites in Loki Browser. Never pays, never orders: he taps Pay himself.",
             tools = SHOP + setOf("add_reminder"), template = "shop", dailyCap = 20),
         Bot("", "Study Buddy", "◎", "Loki's study bot: explains topics simply, quizzes him, and makes revision reminders. Patient, no fluff.",
             tools = setOf("add_reminder", "cancel_reminder", "read_agenda"), schedule = "daily 20:00",
             task = "Ask me one quick revision question from what I'm studying and set a reminder for tomorrow's revision if I want.", template = "study", dailyCap = 15),
-        Bot("", "Game Session", "▣", "Loki's game bot: runs a short recorded game session and makes a 30-60s vertical clip, then can re-edit it in Loki's editor (speed, text, music, captions). Never buys anything in a game.",
-            tools = setOf("game_session") + com.loki.agent.editor.EditorTools.NAMES, schedule = "daily 21:00", task = "Run today's game session.", template = "game", dailyCap = 6),
         Bot("", "Editor", "▶", "Loki's video bot: cuts long videos into shorts, adds titles, speed ramps, captions and music, and exports to Movies/Loki. Never posts anything.",
             tools = com.loki.agent.editor.EditorTools.NAMES.toSet(), template = "editor", dailyCap = 15),
     )

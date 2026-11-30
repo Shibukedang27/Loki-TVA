@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<!-- A stand-in for WhatsApp Web's logged-in screen, built to behave like the real one where it matters:
+     Lexical-style editors that IGNORE direct DOM/value edits and only change through beforeinput events
+     (execCommand insertText, real IME/key input), a chat list grid with span[title] rows, and outgoing
+     bubbles that go clock -> one tick -> two ticks. Options in the hash:
+       layout=narrow|wide      narrow = one pane at a time, no #main (what Loki Browser showed in the recording)
+       out=dataid|class|ticks  how outgoing bubbles are marked (data-id="true_..", .message-out, or ticks only)
+       open=<name>             start with that chat already open
+       offline=1               bubbles stay on the clock
+       slow=1                  the chat takes 3 s to open after a click
+       trustedonly=1           rows only open on trusted (native) clicks
+       strict=1                editors ignore execCommand too; only real (beforeinput) input counts -->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>WhatsApp</title>
+<style>
+ body{margin:0;font-family:sans-serif} #app{display:flex;height:100vh}
+ #side{width:100%;display:flex;flex-direction:column} .wide #side{width:35%} .conv{flex:1;display:flex;flex-direction:column}
+ .hidden{display:none!important} header{display:flex;gap:8px;padding:8px;background:#eee;align-items:center}
+ [role=row]{padding:10px;border-bottom:1px solid #ddd;cursor:pointer} .msgs{flex:1;overflow:auto;padding:8px}
+ footer{display:flex;padding:8px;gap:6px;align-items:center} .ed{flex:1;min-height:24px;border:1px solid #999;padding:6px;outline:none}
+ .bubble{margin:4px 0;padding:6px;background:#dcf8c6;max-width:70%} .bubble.in{background:#fff}
+ button{min-width:40px;min-height:32px} [data-icon]{display:inline-block;width:24px;height:24px}
+</style></head>
+<body><div id="app"></div>
+<script>
+(function(){
+ var opt={}; (window.WA_OPT!=null?window.WA_OPT:location.hash.replace(/^#/,'')).split('&').forEach(function(kv){ if(!kv) return; var p=kv.split('='); opt[p[0]]=decodeURIComponent(p[1]||''); });
+ var narrow=(opt.layout||'narrow')==='narrow', out=opt.out||'dataid';
+ var CHATS=['Mithilesh Kodali (You)','MITHILESH','Mithila Rao','Amma','Rahul College','Project Group'];
+ var history={}; CHATS.forEach(function(c){history[c]=[{t:'hey',out:false}]});
+ window.__sent=[]; var current=null, seq=0;
+ var app=document.getElementById('app'); if(!narrow) app.className='wide';
+ function el(tag,attrs,kids){var e=document.createElement(tag);for(var k in attrs||{}){if(k==='text')e.textContent=attrs[k];else e.setAttribute(k,attrs[k]);}(kids||[]).forEach(function(c){e.appendChild(c)});return e;}
+
+ /* Lexical-like editor: the visible DOM is a render of a private model. Direct edits are reverted on the
+    next render; only beforeinput changes the model. */
+ function editor(attrs,onChange){
+  var model='';
+  var e=el('div',Object.assign({contenteditable:'true',role:'textbox','data-lexical-editor':'true','class':'ed',spellcheck:'true'},attrs));
+  function render(){ e.innerHTML=''; var p=el('p',{'class':'selectable-text copyable-text'}); if(model){p.appendChild(el('span',{'data-lexical-text':'true',text:model}));}else{p.appendChild(el('br'));} e.appendChild(p);
+   var r=document.createRange(); r.selectNodeContents(e); r.collapse(false); var s=getSelection(); if(document.activeElement===e){s.removeAllRanges(); s.addRange(r);} }
+  function allSelected(){ var s=getSelection(); if(!s.rangeCount) return false; var t=s.toString(); return model.length>0 && t.replace(/\s/g,'')===model.replace(/\s/g,''); }
+  e.addEventListener('beforeinput',function(ev){
+   ev.preventDefault();
+   var it=ev.inputType;
+   if(it==='insertText'||it==='insertReplacementText'||it==='insertFromPaste'){ var d=ev.data!=null?ev.data:(ev.dataTransfer?ev.dataTransfer.getData('text/plain'):''); model=allSelected()?d:model+d; }
+   else if(it==='deleteContentBackward'||it==='deleteContent'||it==='deleteByCut'||it==='deleteContentForward'||it==='deleteWordBackward'){ model=allSelected()?'':model.slice(0,-1); }
+   else if(it==='insertParagraph'||it==='insertLineBreak'){ return; }
+   render(); onChange(model);
+  });
+  /* Like Lexical: an input event the editor didn't handle itself (execCommand('insertText') fires input
+     but no beforeinput) is reconciled from the DOM. strict=1 turns that off, so only beforeinput counts. */
+  e.addEventListener('input',function(ev){ if(opt.strict) return; if(ev.inputType==='insertText'||ev.inputType==='deleteContentBackward'||ev.inputType==='insertReplacementText'){ mo.takeRecords(); model=(e.innerText||'').replace(/\n/g,''); onChange(model); } });
+  /* anything else that changes the DOM (innerText=, value=) is thrown away on the next render */
+  var mo=new MutationObserver(function(){ var shown=(e.innerText||'').replace(/\n/g,''); if(shown!==model){ mo.disconnect(); render(); mo.observe(e,{childList:true,subtree:true,characterData:true}); } });
+  mo.observe(e,{childList:true,subtree:true,characterData:true});
+  render();
+  return {node:e,get:function(){return model},set:function(v){model=v;render();onChange(model)}};
+ }
+
+ var side=el('div',{id:'side'}), pane=el('div',{id:'pane-side'}), conv=el('div',{'class':'conv'});
+ if(!narrow) conv.id='main';
+ side.appendChild(el('header',{},[el('span',{text:'Chats'})]));
+ var search=editor({'aria-label':'Search input textbox','aria-placeholder':'Search or start a new chat','data-tab':'3','title':'Search input textbox'},function(q){ renderList(q); });
+ side.appendChild(el('div',{'class':'search'},[search.node])); side.appendChild(pane); app.appendChild(side); app.appendChild(conv);
+
+ function renderList(q){
+  pane.innerHTML='';
+  var ql=(q||'').toLowerCase().trim();
+  var grid=el('div',{role:'grid','aria-label':ql?'Search results.':'Chat list','aria-rowcount':String(CHATS.length)});
+  CHATS.filter(function(c){return !ql||c.toLowerCase().indexOf(ql)>=0}).forEach(function(c){
+   var title=el('span',{dir:'auto',title:c,text:c});
+   var row=el('div',{role:'row'},[el('div',{role:'gridcell',tabindex:'-1'},[el('div',{},[title]),el('span',{text:(history[c].slice(-1)[0]||{}).t||''})])]);
+   row.addEventListener('click',function(ev){ if(opt.trustedonly&&!ev.isTrusted) return; if(opt.slow) setTimeout(function(){openChat(c)},3000); else openChat(c); });
+   grid.appendChild(row);
+  });
+  pane.appendChild(grid);
+ }
+
+ var compose=null;
+ function bubble(m){
+  var text=el('span',{'class':'selectable-text copyable-text',dir:'ltr'},[el('span',{text:m.t})]);
+  var cp=el('div',{'class':'copyable-text','data-pre-plain-text':'[12:17 pm, 30/11/2026] '+(m.out?'Mithilesh Kodali':current)+': '},[text]);
+  var kids=[cp];
+  if(m.out){ var ic=m.st==='pending'?'msg-time':m.st==='sent'?'msg-check':m.st==='read'?'msg-dblcheck-ack':'msg-dblcheck';
+   var lab=m.st==='pending'?' Pending ':m.st==='sent'?' Sent ':m.st==='read'?' Read ':' Delivered ';
+   kids.push(el('span',{'data-icon':ic,'aria-label':lab})); }
+  var attrs={'class':'bubble'+(m.out?'':' in')};
+  if(m.out&&out==='class') attrs['class']+=' message-out';
+  if(m.out&&out==='dataid') attrs['data-id']='true_919999999999@c.us_3EB0'+m.id;
+  if(!m.out) attrs['data-id']='false_919999999999@c.us_3EB0'+(seq++);
+  return el('div',{role:'row'},[el('div',attrs,kids)]);
+ }
+ function renderMsgs(box){ box.innerHTML=''; history[current].forEach(function(m){box.appendChild(bubble(m))}); }
+
+ function openChat(c){
+  current=c; conv.innerHTML='';
+  var back=el('div',{role:'button','aria-label':'Back',tabindex:'0'},[el('span',{'data-icon':'back'})]);
+  back.addEventListener('click',function(){ closeChat(); });
+  var head=el('header',{},[back,el('div',{role:'button'},[el('span',{dir:'auto',title:c,text:c})])]);
+  var box=el('div',{'class':'msgs',role:'application'});
+  var sendBtn=el('button',{'aria-label':'Send','data-tab':'11','class':'hidden'},[el('span',{'data-icon':'wds-ic-send-filled'})]);
+  var mic=el('button',{'aria-label':'Voice message'},[el('span',{'data-icon':'ptt'})]);
+  compose=editor({'aria-label':'Type a message','aria-placeholder':'Type a message','data-tab':'10'},function(v){ sendBtn.classList.toggle('hidden',!v); mic.classList.toggle('hidden',!!v); });
+  function send(){ var v=compose.get().trim(); if(!v) return; var m={t:v,out:true,st:'pending',id:String(++seq)}; history[current].push(m); window.__sent.push({to:current,text:v}); compose.set(''); renderMsgs(box);
+   if(!opt.offline){ setTimeout(function(){m.st='sent';renderMsgs(box)},700); setTimeout(function(){m.st='delivered';renderMsgs(box)},1500); } }
+  sendBtn.addEventListener('click',send);
+  compose.node.addEventListener('keydown',function(ev){ if(ev.key==='Enter'&&!ev.shiftKey){ ev.preventDefault(); send(); } });
+  conv.appendChild(head); conv.appendChild(box); conv.appendChild(el('footer',{},[compose.node,sendBtn,mic]));
+  renderMsgs(box);
+  if(narrow){ side.classList.add('hidden'); conv.classList.remove('hidden'); }
+ }
+ function closeChat(){ current=null; compose=null; conv.innerHTML=''; if(narrow){ conv.classList.add('hidden'); side.classList.remove('hidden'); } }
+ renderList('');
+ if(narrow) conv.classList.add('hidden');
+ if(opt.open) openChat(opt.open);
+ var ph=/[?&]phone=(\d+)/.exec(location.search); if(ph){ var t='+'+ph[1]; if(ph[1]==='910000000000'){ document.body.appendChild(el('div',{text:'Phone number shared via url is invalid.'})); } else { CHATS.push(t); history[t]=[]; openChat(t); } }
+})();
+</script></body></html>
