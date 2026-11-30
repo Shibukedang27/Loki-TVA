@@ -31,7 +31,11 @@ class HandsFreeAccess : AccessibilityService() {
     /** Nodes from the last snapshot, by id. */
     private var nodes: Map<Int, AccessibilityNodeInfo> = emptyMap()
 
-    override fun onServiceConnected() { instance = this }
+    override fun onServiceConnected() {
+        instance = this
+        // this service survives swipe-away and comes back after boot: use it to bring hands-free back
+        Thread { com.loki.agent.agent.VoiceKeepalive.resume(applicationContext, "boot") }.start()
+    }
     override fun onUnbind(intent: Intent?): Boolean { instance = null; return super.onUnbind(intent) }
     override fun onDestroy() { instance = null; super.onDestroy() }
     override fun onInterrupt() {}

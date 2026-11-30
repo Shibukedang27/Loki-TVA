@@ -130,7 +130,28 @@
         <service
             android:name=".voice.VoiceService"
             android:exported="false"
-            android:foregroundServiceType="microphone" />
+            android:stopWithTask="false"
+            android:foregroundServiceType="microphone|specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Hands-free assistant: shows a tap-to-resume notice when Android blocks the microphone from the background" />
+        </service>
+
+        <activity
+            android:name=".agent.VoiceResumeActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <receiver android:name=".agent.VoiceRestartReceiver" android:exported="false" />
+
+        <!-- WorkManager's expedited work runs as a dataSync foreground service on older Android -->
+        <service
+            android:name="androidx.work.impl.foreground.SystemForegroundService"
+            android:foregroundServiceType="dataSync"
+            tools:node="merge" />
 
         <service
             android:name=".game.GameSessionService"
@@ -146,6 +167,7 @@
         <service
             android:name=".agent.AgentService"
             android:exported="false"
+            android:stopWithTask="false"
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"

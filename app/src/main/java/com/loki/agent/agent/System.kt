@@ -60,6 +60,9 @@ class BootReceiver : BroadcastReceiver() {
         val app = context.applicationContext
         Agent.log(app).add("boot", "Started after ${intent.action?.substringAfterLast('.')}")
         AgentService.start(app)
+        Background.schedule(app)
+        // the mic can't start from boot on Android 14+: hands-free comes back via accessibility or a tap-to-resume notice
+        VoiceKeepalive.resume(app, if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) "update" else "boot")
         val pending = goAsync()
         Agent.scope.launch {
             try { Agent.tick(app) } finally { pending.finish() }
@@ -100,6 +103,12 @@ class AgentService : Service() {
             }
         }
         return START_STICKY
+    }
+
+    /** Swiped from recents: Nothing OS may kill the process, so the alarm brings Loki straight back. */
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        AlarmScheduler.scheduleAt(applicationContext, System.currentTimeMillis() + 5_000L)
+        super.onTaskRemoved(rootIntent)
     }
 
     override fun onDestroy() {

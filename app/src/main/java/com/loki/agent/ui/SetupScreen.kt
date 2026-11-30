@@ -109,6 +109,10 @@ fun SetupScreen(modifier: Modifier, openSettings: () -> Unit, openPage: (String)
                 Intent(AndroidSettings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${ctx.packageName}"))
             )
         }
+        StepRow(if (Build.MANUFACTURER.equals("Nothing", true)) "8b. Run in background (Nothing OS: Battery → Unrestricted)" else "8b. Run in background (Battery → Unrestricted, Autostart on)",
+            !com.loki.agent.agent.Background.backgroundRestricted(ctx) && com.loki.agent.agent.Background.batteryUnrestricted(ctx), "Open") {
+            activityLauncher.launch(com.loki.agent.agent.Background.batteryPage(ctx))
+        }
         StepRow("9. Display over other apps (lets approved pins post by themselves)", AndroidSettings.canDrawOverlays(ctx), "Open") {
             activityLauncher.launch(
                 Intent(AndroidSettings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${ctx.packageName}"))

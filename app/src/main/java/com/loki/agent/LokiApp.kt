@@ -11,6 +11,7 @@ class LokiApp : Application() {
     override fun onCreate() {
         super.onCreate()
         AgentService.createChannel(this)
+        com.loki.agent.agent.Background.schedule(this)
         vault = VaultRepository(this)
     }
 }

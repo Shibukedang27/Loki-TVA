@@ -112,11 +112,13 @@ object Agent {
             ?.takeIf { s.botsEnabled }
         val next = minOf(result.nextWake ?: Long.MAX_VALUE, now + 15 * 60_000L, countdownWake ?: Long.MAX_VALUE, botWake ?: Long.MAX_VALUE)
         AlarmScheduler.scheduleAt(ctx, next)
-        scope.launch { background(ctx) }
+        // bots / pins / summaries as WorkManager work, so they finish even if Android kills the process
+        if (!Background.afterTick(ctx)) scope.launch { background(ctx) }
     }
 
     /** Slow work after each tick, off the scheduler lock: summary, pins, the optional Mac bridge. */
     private val bgLock = Mutex()
+    suspend fun backgroundNow(ctx: Context) = background(ctx)
     private suspend fun background(ctx: Context) {
         if (!bgLock.tryLock()) return // previous round still busy (planning pins can take a while)
         try {

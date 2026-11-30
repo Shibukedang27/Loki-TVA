@@ -56,6 +56,9 @@ class VoiceService : Service() {
         const val CHANNEL = "loki_voice"
         const val NOTE_ID = 78
         const val ACTION_STOP = "com.loki.agent.voice.STOP"
+        const val ACTION_MUTE = "com.loki.agent.voice.MUTE"
+        const val ACTION_RESUME = "com.loki.agent.voice.RESUME"
+        @Volatile var muted = false; private set
         @Volatile var running = false; private set
         @Volatile var state = "off"; private set
         @Volatile var lastHeard = ""; private set
@@ -69,8 +72,8 @@ class VoiceService : Service() {
 
         fun start(ctx: Context): String? {
             problem(ctx)?.let { return it }
-            ContextCompat.startForegroundService(ctx, Intent(ctx, VoiceService::class.java))
-            return null
+            return try { ContextCompat.startForegroundService(ctx, Intent(ctx, VoiceService::class.java)); null }
+            catch (e: Exception) { com.loki.agent.agent.VoiceKeepalive.tapToResume(ctx, "killed"); "Android blocked it; tap the Loki notification" }
         }
 
         fun stop(ctx: Context) { ctx.stopService(Intent(ctx, VoiceService::class.java)) }
@@ -97,11 +100,45 @@ class VoiceService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) { s.voiceOn = false; stopSelf(); return START_NOT_STICKY }
         channel()
-        ServiceCompat.startForeground(this, NOTE_ID, note("Starting…"),
-            if (Build.VERSION.SDK_INT >= 30) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0)
-        if (alive) return START_STICKY
-        model = Speech.acquire(this)
-        if (model == null) { state = "speech model missing"; stopSelf(); return START_NOT_STICKY }
+        if (intent?.action == ACTION_MUTE && (alive || loading)) { muted = !muted; update(if (muted) "Muted" else "Say \"Hey Loki\""); return START_STICKY }
+        if (intent?.action == ACTION_RESUME) s.voiceOn = true
+        if (!startFg(note("Starting…"))) {
+            // Android 14+ refused the mic from the background: ask for one tap instead of failing silently
+            com.loki.agent.agent.VoiceKeepalive.resume(this, "killed"); stopSelf(); return START_NOT_STICKY
+        }
+        com.loki.agent.agent.VoiceKeepalive.clear(this)
+        if (alive || loading) return START_STICKY
+        // loading the speech model takes seconds: off the main thread, with a 30 s limit
+        loading = true; running = true
+        Thread({
+            val ex = java.util.concurrent.Executors.newSingleThreadExecutor()
+            val m = try { ex.submit<Model?> { Speech.acquire(this) }.get(30, java.util.concurrent.TimeUnit.SECONDS) } catch (e: Exception) { null } finally { ex.shutdown() }
+            main.post { loading = false; begin(m) }
+        }, "loki-voice-start").start()
+        return START_STICKY
+    }
+
+    @Volatile private var loading = false
+    private val cpu by lazy { (getSystemService(POWER_SERVICE) as android.os.PowerManager).newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "loki:voice").apply { setReferenceCounted(false) } }
+    /** CPU held only while a command runs (max 3 min); listening for the wake word needs none. */
+    private fun holdCpu(on: Boolean) { try { if (on) cpu.acquire(180_000) else if (cpu.isHeld) cpu.release() } catch (e: Exception) {} }
+
+    private fun startFg(n: Notification): Boolean = try {
+        ServiceCompat.startForeground(this, NOTE_ID, n, if (Build.VERSION.SDK_INT >= 30) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0); true
+    } catch (e: Exception) {
+        try { ServiceCompat.startForeground(this, NOTE_ID, n, if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0) } catch (e2: Exception) {}
+        false
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        if (s.voiceOn) com.loki.agent.agent.VoiceKeepalive.scheduleRestart(this)
+        super.onTaskRemoved(rootIntent)
+    }
+
+    private fun begin(m: Model?) {
+        if (!running) return
+        model = m
+        if (model == null) { state = "speech model missing"; stopSelf(); return }
         alive = true; running = true
         tts = TextToSpeech(this) { st ->
             if (st == TextToSpeech.SUCCESS) {
@@ -117,11 +154,10 @@ class VoiceService : Service() {
         }
         mic = Thread({ micLoop() }, "loki-mic").apply { start() }
         Agent.log(this).add("voice", "Hands-free on")
-        return START_STICKY
     }
 
     override fun onDestroy() {
-        alive = false; running = false; stopTask = true; state = "off"
+        alive = false; running = false; stopTask = true; state = "off"; holdCpu(false)
         mic?.interrupt()
         worker.shutdownNow()
         try { tts?.shutdown() } catch (e: Exception) {}
@@ -167,6 +203,7 @@ class VoiceService : Service() {
                     }
                 }
                 if (paused != null && mode == Mode.WAKE) { Thread.sleep(2_000); continue }
+                if (muted && mode == Mode.WAKE) { Thread.sleep(300); continue }
                 if (rec == null) {
                     rec = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT,
                         maxOf(AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT), rate))
@@ -192,7 +229,7 @@ class VoiceService : Service() {
                                 val after = afterWake(json, utterStart, utter)
                                 val inline = after?.let { recogniseOnce(free, it) }?.takeIf { VoiceCommands.inlineOk(it) }
                                 free.reset()
-                                worker.execute { onWake(inline) }
+                                worker.execute { holdCpu(true); try { onWake(inline) } finally { holdCpu(false) } }
                                 mode = Mode.COMMAND.takeIf { inline == null } ?: Mode.BUSY
                             }
                             utter.clear(); utterStart = wakeFed
@@ -411,8 +448,10 @@ class VoiceService : Service() {
     private fun note(text: String): Notification {
         val stop = PendingIntent.getService(this, 1, Intent(this, VoiceService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE)
         val open = packageManager.getLaunchIntentForPackage(packageName)?.let { PendingIntent.getActivity(this, 2, it, PendingIntent.FLAG_IMMUTABLE) }
+        val mute = PendingIntent.getService(this, 3, Intent(this, VoiceService::class.java).setAction(ACTION_MUTE), PendingIntent.FLAG_IMMUTABLE)
         return Notification.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_stat_loki).setContentTitle("Loki hands-free")
             .setContentText(text).setOngoing(true).setContentIntent(open)
+            .addAction(Notification.Action.Builder(null, if (muted) "Unmute" else "Mute", mute).build())
             .addAction(Notification.Action.Builder(null, "Stop listening", stop).build()).build()
     }
 

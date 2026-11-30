@@ -76,6 +76,18 @@ older `com.loki.app`.
 No analytics, no trackers. The only network calls are to the model and image providers you set
 up, Hugging Face for the model download, and the sites you open in Loki Browser.
 
+## New in 1.6: keeps working in the background
+
+Loki now keeps going when it's closed, the screen is off or it's swiped from recents:
+
+- The agent runs as a foreground service with a quiet notification. After a swipe-away an alarm brings it back; after a reboot or an update the boot receiver does.
+- A WorkManager job every 15 minutes re-runs the scheduler, scheduled bots, pins and job summaries, even if Nothing OS killed the process. The slow work after each tick also runs as WorkManager work now, so it finishes.
+- Hands-free ("Hey Loki") comes back by itself if the hands-free accessibility service is on. Otherwise you get a "Tap to resume hands-free" notification, because Android 14+ doesn't let any app turn the mic back on from the background.
+- The hands-free notification has Mute and Stop. The CPU is only kept awake while a command runs.
+- Setup step 8b checks that background running is allowed. On a Nothing Phone: App info → Battery → **Unrestricted**.
+
+Game sessions still need you to start them (Android asks for screen-capture permission every time), and they can't come back on their own if Android kills the app.
+
 ## New in 1.5
 
 ### Video editor (CONFIG → Editor)
