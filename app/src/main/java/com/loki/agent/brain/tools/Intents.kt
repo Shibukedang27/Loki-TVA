@@ -189,7 +189,7 @@ object Intents {
         return ToolCall("open_url", emptyMap())
     }
 
-    // ---- messages: "send hi message to mithilesh on whatsapp", "tell X that ...", "sms X ..." ----
+    // ---- messages: "send hi message to rahul on whatsapp", "tell X that ...", "sms X ..." ----
 
     private val LEAD = Regex("""^(?:(?:yeah|yea|yes|yep|yup|now|ok|okay|hey|hi loki|yo|so|and|also|then|please|pls|plz|mate|bro|boss|loki|just)[\s,]+)*(?:can you |could you |will you |would you |pls |please )?""", RegexOption.IGNORE_CASE)
     private val VIA_BROWSER = Regex("""\s+(?:from|on|in|using|via|through|with)\s+(?:your|the|my|loki'?s?)?\s*(?:loki\s+)?(?:browser|chrome)\b""", RegexOption.IGNORE_CASE)
@@ -245,7 +245,7 @@ object Intents {
             return if (Regex("""\b(sms|text|messages?)\b""").containsMatchIn(all) && !all.contains("whatsapp")) "sms_message" else "whatsapp_message"
         }
         fun clean(who: String) = who.trim().removePrefix("my ").trim().removeSuffix(" on").trim()
-        // "say hi to mithilesh on whatsapp" (needs a channel, or "from your browser")
+        // "say hi to rahul on whatsapp" (needs a channel, or "from your browser")
         SAY.find(t)?.let { m ->
             val who = clean(m.groupValues[2])
             if (m.groupValues[3].isEmpty() && !viaBrowser) return null
@@ -269,7 +269,7 @@ object Intents {
         M3.find(t)?.let { m ->
             val verb = m.groupValues[1].lowercase()
             var who = clean(m.groupValues[2]); var body = m.groupValues[4].trim()
-            // "tell mithilesh kodali i'm late": split later, the tool tries the longest name that matches
+            // "tell rahul sharma i'm late": split later, the tool tries the longest name that matches
             if (who.split(' ').size > 4 || body.isEmpty()) return null
             // "tell me a joke", "tell us about X" are for Loki, not a message
             if (verb in setOf("tell", "ping") && who.lowercase() in setOf("me", "us", "him", "her", "them", "you", "loki")) return null

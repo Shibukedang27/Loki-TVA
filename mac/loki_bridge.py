@@ -23,7 +23,7 @@ from common import HERE, HOME, JOBS, OUTBOX, config, ollama, outbox, token_ok
 
 LOCK = threading.Lock()
 MAX_BODY = 8 * 1024 * 1024
-SYSTEM = ("You are Loki, Mithilesh's personal assistant. He reads your answer as an SMS on a "
+SYSTEM = ("You are Loki, a personal assistant. The owner reads your answer as an SMS on a "
           "feature phone, so reply in plain text, under 300 characters, no markdown.")
 SKIP = HOME / "skip_today"
 

@@ -21,7 +21,7 @@ older `com.loki.app`.
 - **SMS commands.** Only from the owner number (see below). Texts from anyone else get forwarded
   to me. Other numbers never get schedule data back.
 - **Call screening.** If I call the agent phone, the call is rejected and today's schedule comes back
-  by SMS. Other callers can be rejected (off by default) and get one auto-text: "This is Mithilesh's
+  by SMS. Other callers can be rejected (off by default) and get one auto-text: "This is <your name>'s
   assistant, please text your message". Their reply is forwarded to me.
 - **OTP and bank texts are not forwarded** unless I turn that on. The model never sees them.
 - **Chat with a fallback chain.** Providers are tried in an order I set in Settings:
@@ -78,7 +78,7 @@ up, Hugging Face for the model download, and the sites you open in Loki Browser.
 
 ## New in 1.7.2: WhatsApp messages go to the right person with the right words
 
-What went wrong with 1.7.1 on the phone: "send a message on whatsapp to mithilesh saying, welcome home mate" was read as a message to "mithilesh saying, welcome home" with the text "whatsapp", so nobody was found. "no no on your browser open whatsapp and search for contact mithilesh and text him welcome home" went to the general browser loop instead of the WhatsApp steps.
+What went wrong with 1.7.1 on the phone: "send a message on whatsapp to rahul saying, welcome home mate" was read as a message to "rahul saying, welcome home" with the text "whatsapp", so nobody was found. "no no on your browser open whatsapp and search for contact rahul and text him welcome home" went to the general browser loop instead of the WhatsApp steps.
 
 - New message parser (`WaText`). It handles "saying", "that", "with", "telling him", commas, "to X: msg", "msg to X", "send X a message ...", "search for X and text him ...", "say/wish ... to X" and greetings. It keeps the words exactly as you said them, so "mate" stays in "welcome home mate".
 - Anything that asks to message someone on WhatsApp goes to the WhatsApp steps. The model is only used if those steps can't handle it.
@@ -99,7 +99,7 @@ What went wrong with 1.7.1 on the phone: "send a message on whatsapp to mithiles
 
 ## New in 1.7.1: the browser works hidden, in the background
 
-What happened on the phone with 1.7 (Bypass on): "yeah mate can you send a message on whatsapp on your browser to mithilesh which greets him welcome to India" opened WhatsApp Web, searched, opened the chat with MITHILESH, then stopped with "couldn't type into the message box". After that, "don't open you just do it in background redo the task" got a plain "Boss, what do you need?".
+What happened on the phone with 1.7 (Bypass on): "yeah mate can you send a message on whatsapp on your browser to rahul which greets him welcome to India" opened WhatsApp Web, searched, opened the chat with RAHUL, then stopped with "couldn't type into the message box". After that, "don't open you just do it in background redo the task" got a plain "Boss, what do you need?".
 
 Why typing failed: WhatsApp's message box is a Lexical editor, and Lexical applies `execCommand('insertText')` a moment later, not right away. 1.7 checked the box in the same call, so it saw it empty. It then fired its backup input events too, and the box ended up holding the message three times. The exact-text check failed, and clearing it again didn't work either, because Lexical hadn't picked up the selection yet. I reproduced this in the tests with the real `lexical` npm package.
 
@@ -139,9 +139,9 @@ What changed:
 
 I recorded 1.6.2 on the phone. Here is what actually happened:
 
-- **"now send hi message to mithilesh on whatsapp"** (Bypass on): the message *was* sent (two ticks at 12:17 in WhatsApp Web), but Loki said "Not sent". It checked for the sent bubble with `#main .message-out`. Loki Browser shows WhatsApp's narrow one-pane layout, and that layout has no `#main`.
-- **"send a message to mithilesh saying "hi" on whatsapp"**: the quotes went out as part of the message (`"hi"`), and Loki again said "Not sent".
-- **"say hi to mithilesh on whatsapp"**: no rule matched "say X to Y", so the on-device model picked `open_app(whatsapp)` and only opened the WhatsApp app.
+- **"now send hi message to rahul on whatsapp"** (Bypass on): the message *was* sent (two ticks at 12:17 in WhatsApp Web), but Loki said "Not sent". It checked for the sent bubble with `#main .message-out`. Loki Browser shows WhatsApp's narrow one-pane layout, and that layout has no `#main`.
+- **"send a message to rahul saying "hi" on whatsapp"**: the quotes went out as part of the message (`"hi"`), and Loki again said "Not sent".
+- **"say hi to rahul on whatsapp"**: no rule matched "say X to Y", so the on-device model picked `open_app(whatsapp)` and only opened the WhatsApp app.
 - **"... from your browser"**: about 35 s of on-device model time. The search and pick worked, then "the chat didn't open", because in the narrow layout the message box wasn't found in time.
 
 What changed:
@@ -178,9 +178,9 @@ What changed:
 
 ## New in 1.6.2: Loki sends WhatsApp messages and drives Loki Browser
 
-In 1.6.1, "send hi message to mithilesh on whatsapp" only opened WhatsApp. Now it does the job, inside Loki Browser, using the WhatsApp Web login you already have there (same WebView storage and cookies, desktop user agent like before, so the login survives the update).
+In 1.6.1, "send hi message to rahul on whatsapp" only opened WhatsApp. Now it does the job, inside Loki Browser, using the WhatsApp Web login you already have there (same WebView storage and cookies, desktop user agent like before, so the login survives the update).
 
-- **Messages:** "send hi message to mithilesh on whatsapp", "open whatsapp on your browser and send hi message to mithilesh", "message rahul hi", "tell mom that I'm on my way", "send test to me on whatsapp" (your own chat). Loki searches the chat in WhatsApp Web, opens it and types the message. If several chats match, it asks which one.
+- **Messages:** "send hi message to rahul on whatsapp", "open whatsapp on your browser and send hi message to rahul", "message rahul hi", "tell mom that I'm on my way", "send test to me on whatsapp" (your own chat). Loki searches the chat in WhatsApp Web, opens it and types the message. If several chats match, it asks which one.
 - **Mode switch in the chat bar:**
   - *Ask for everything* (default): the message is typed, then Loki asks "Send it, boss?" and presses send only after you say yes (or tap SEND IT).
   - *Bypass permissions* (orange): Loki presses send by itself.

@@ -2,8 +2,8 @@ package com.loki.agent.brain.tools
 
 /**
  * "Who and what" from any way he asks for a WhatsApp message. Deterministic, so the recipe runs
- * without the model. Fixed against 1.7.1: "send a message on whatsapp to mithilesh saying, welcome
- * home mate" became to="mithilesh saying, welcome home", text="whatsapp".
+ * without the model. Fixed against 1.7.1: "send a message on whatsapp to rahul saying, welcome
+ * home mate" became to="rahul saying, welcome home", text="whatsapp".
  *
  * Steps: strip lead-ins ("no no", "yeah mate can you") and where it happens ("on your browser",
  * "on whatsapp", "open whatsapp and"), then match one shape, most specific first:
@@ -69,7 +69,7 @@ object WaText {
             if (greet != null) body = Intents.greeting(cleanBody(greet.groupValues[1]))
             if (to.isEmpty() || body.isEmpty() || to.lowercase() in NOT_A_NAME || to.split(' ').size > 4) continue
             if (Regex("""$I^to\b""").containsMatchIn(to) || Regex("""$I^to\s""").containsMatchIn(body) && r.to.split(' ').size == 1 && Regex("""$I^(?:send|drop)""").containsMatchIn(t)) continue
-            // "send a message to mithilesh" with nothing to say isn't a full request
+            // "send a message to rahul" with nothing to say isn't a full request
             if (Regex("""$I^(?:a\s+)?$MSG$""").matches(body)) continue
             return Msg(to, body)
         }

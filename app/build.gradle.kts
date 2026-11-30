@@ -38,8 +38,8 @@ android {
         applicationId = "com.loki.agent"
         minSdk = 29
         targetSdk = 35
-        versionCode = 12
-        versionName = "1.7.2"
+        versionCode = 13
+        versionName = "1.7.3"
         // the offline model only runs on 64-bit ARM phones
         ndk { abiFilters += "arm64-v8a" }
         // Glyph key. Not needed on Nothing OS 4 (Android 16). "test" works in Glyph debug mode.
@@ -98,6 +98,7 @@ android {
             // Robolectric normally downloads its android jar in the middle of the test run,
             // which kept failing on CI. Gradle fetches it up front instead (see copyRobolectricJars).
             it.systemProperty("robolectric.offline", "true")
+            it.systemProperty("loki.requireApk", (project.findProperty("requireApk") ?: "false").toString())
             it.systemProperty("robolectric.dependency.dir", layout.buildDirectory.dir("robolectric-jars").get().asFile.absolutePath)
             it.dependsOn("copyRobolectricJars")
             // optional: run the llama.cpp wrapper on this machine (see LocalLlmHostTest)

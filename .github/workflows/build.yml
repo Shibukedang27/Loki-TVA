@@ -21,6 +21,8 @@ jobs:
         run: ./gradlew --no-daemon testDebugUnitTest
       - name: Build debug APK
         run: ./gradlew --no-daemon assembleDebug
+      - name: No personal data in the APK
+        run: ./gradlew --no-daemon testDebugUnitTest --rerun --tests 'com.loki.agent.release.ApkPrivacyScanTest' -PrequireApk=true
       - uses: actions/upload-artifact@v4
         with:
           name: loki-agent-debug
