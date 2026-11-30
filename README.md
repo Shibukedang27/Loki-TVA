@@ -101,7 +101,12 @@ What changed:
 
   After each try the box must hold exactly the text (not twice, not half). Between tries it is emptied: select, wait for the editor to see the selection, delete. The generic agent's `type` action uses the same routine. If every try fails, the reply says what the box looked like.
 - **Send** is the `Send` button (or `span[data-icon*=send]`), with Enter as the fallback. Loki still says "Sent" only after reading the new bubble back with a tick.
-- **When Loki needs you** (a WhatsApp QR / link page, a login, an OTP or a captcha), you get a notification ("Loki needs you to log in to WhatsApp Web") and a chat card with **Open browser**. Loki waits up to 10 minutes and carries on by itself once you're done. In the generic agent, QR and captcha gates are detected on the page. For logins and OTPs the model asks with `ask_user`. Loki still never types passwords, OTPs or card numbers.
+- **When Loki needs you** (a WhatsApp QR / link page, a login, an OTP or a captcha), you get a notification ("Loki needs you to log in to WhatsApp Web") and a chat card. Both have three buttons:
+  - **Take over** opens Loki's browser on that page.
+  - **I'm done** hands control back to Loki.
+  - **Skip** stops the task.
+
+  The browser also shows I'm done / Skip at the top while you're in it. Loki waits up to 10 minutes and carries on by itself when the page no longer needs you. In the generic agent, QR and captcha gates are detected on the page. For logins and OTPs the model asks with `ask_user`. Loki still never types passwords, OTPs or card numbers.
 - **Follow-ups**: "redo the task", "try again", "retry", "do it again" and "do it in background" re-run your last task (kept across restarts). If it already went through, Loki asks before doing it again.
 - "send a message on whatsapp to X which greets him welcome to India" is understood without the model and becomes "Welcome to India!".
 - "open youtube" / "search X" now load in the hidden browser. A search reads the top results back to you.

@@ -102,6 +102,8 @@ class NeverShowsBrowserTest {
         assertNotNull("login ping", note)
         assertEquals(BrowserActivity::class.java.name, shadowOf(note!!.contentIntent).savedIntent.component?.className)
         assertTrue(shadowOf(note.contentIntent).isActivityIntent)
+        assertEquals(listOf("Take over", "I'm done", "Skip"), note.actions.map { it.title.toString() })
+        assertTrue(shadowOf(note.actions[1].actionIntent).isBroadcastIntent)
         assertNull("the ping is cleared once the task stops waiting", Handoff.now.value)
         assertTrue(shadowOf(app.getSystemService(NotificationManager::class.java)).allNotifications.none { it.extras.getCharSequence("android.title")?.toString() == WaWeb.LOGIN_ASK })
         assertTrue(turns[0].reply, turns[0].reply.contains("isn't logged in"))
@@ -136,5 +138,17 @@ class NeverShowsBrowserTest {
         kt.filter { it.path.contains("/brain/") || it.name in setOf("LiveBrowser.kt", "AndroidToolEnv.kt", "FlowJobs.kt", "Messaging.kt") }.forEach {
             assertFalse(it.name, it.readText().contains("startActivity("))
         }
+    }
+
+    /** The notification's I'm done / Skip reach the waiting task; nothing answers when nobody is waiting. */
+    @Test fun notificationButtonsAnswerTheWaitingTask() {
+        HandoffReceiver().onReceive(app, android.content.Intent(Handoff.ACTION).putExtra("what", "skip"))
+        assertNull(Handoff.takeReply())
+        Handoff.ask(app, WaWeb.LOGIN_ASK, WaWeb.HOME)
+        HandoffReceiver().onReceive(app, android.content.Intent(Handoff.ACTION).putExtra("what", "skip"))
+        assertEquals("skip", AndroidBrowserEnv(app).userReply())
+        Handoff.done(app)
+        assertNull(Handoff.now.value)
+        assertNull(shadowOf(app).nextStartedActivity)
     }
 }
