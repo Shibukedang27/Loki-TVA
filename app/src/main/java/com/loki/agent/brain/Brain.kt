@@ -12,14 +12,14 @@ object Brain {
     fun backend(ctx: Context, s: Settings, c: ProviderConfig): ChatBackend? = when (c.id) {
         ProviderId.LOCAL -> if (LocalLlm.problem(s.localModelPath) != null) null else ChatBackend { msgs, max ->
             AgentService.start(ctx) // keeps the process up while the model works
-            LocalLlm.chat(localOpts(s), msgs, max)
+            LocalLlm.chat(localOpts(s), Attach.withoutImages(msgs), max)
         }
         else -> LlmClient.backend(c)
     }
 
     fun chat(ctx: Context, msgs: List<ChatMsg>, maxTokens: Int = 400, only: ProviderId? = null): LlmResult {
         val s = Settings(ctx)
-        return ProviderChain.run(s.providerConfigs(), { backend(ctx, s, it) }, msgs, maxTokens, only)
+        return ProviderChain.run(s.providerConfigs(), { backend(ctx, s, it) }, Attach.expand(msgs, AttachFiles(ctx)), maxTokens, only)
     }
 
     /** Same chain, but [prefer] goes first (with [model] if set). Used by bots with their own model choice. */
@@ -30,7 +30,7 @@ object Brain {
             val first = configs.firstOrNull { it.id == prefer }?.let { if (!model.isNullOrBlank() && prefer != ProviderId.LOCAL) it.copy(model = model.trim()) else it }
             if (first != null) configs = listOf(first) + configs.filter { it.id != prefer }
         }
-        return ProviderChain.run(configs, { backend(ctx, s, it) }, msgs, maxTokens, only)
+        return ProviderChain.run(configs, { backend(ctx, s, it) }, Attach.expand(msgs, AttachFiles(ctx)), maxTokens, only)
     }
 
     /** For the Test buttons: one provider, a tiny question. */

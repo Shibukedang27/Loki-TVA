@@ -5,7 +5,8 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 
-data class ChatMsg(val role: String, val content: String)
+/** [images] = data: URLs for vision models (only the newest message he sent ever has them). */
+data class ChatMsg(val role: String, val content: String, val images: List<String> = emptyList())
 
 sealed class LlmResult {
     data class Ok(val text: String, val endpoint: String) : LlmResult()
@@ -21,7 +22,14 @@ object LlmClient {
 
     fun requestBody(model: String, msgs: List<ChatMsg>, maxTokens: Int = 400): String {
         val arr = JSONArray()
-        msgs.forEach { arr.put(JSONObject().put("role", it.role).put("content", it.content)) }
+        msgs.forEach { m ->
+            if (m.images.isEmpty()) arr.put(JSONObject().put("role", m.role).put("content", m.content))
+            else {
+                val parts = JSONArray().put(JSONObject().put("type", "text").put("text", m.content))
+                m.images.forEach { parts.put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", it))) }
+                arr.put(JSONObject().put("role", m.role).put("content", parts))
+            }
+        }
         return JSONObject().put("model", model).put("messages", arr).put("max_tokens", maxTokens)
             .put("temperature", 0.4).put("stream", false).toString()
     }
@@ -58,5 +66,8 @@ object LlmClient {
     }
 
     /** Backend for one OpenAI style provider. */
-    fun backend(c: ProviderConfig) = ChatBackend { msgs, max -> call(c.baseUrl, c.apiKey, c.model, msgs, max) }
+    fun backend(c: ProviderConfig) = ChatBackend { msgs, max ->
+        val vision = msgs.any { it.images.isNotEmpty() }
+        call(c.baseUrl, c.apiKey, if (vision) Attach.visionModel(c.baseUrl, c.model) else c.model, msgs, max)
+    }
 }

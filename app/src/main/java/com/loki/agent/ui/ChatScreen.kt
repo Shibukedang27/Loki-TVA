@@ -108,6 +108,7 @@ fun ChatScreen(modifier: Modifier) {
     val scope = rememberCoroutineScope()
     val hx = rememberHaptics()
     var input by remember { mutableStateOf("") }
+    val attached = remember { androidx.compose.runtime.mutableStateListOf<com.loki.agent.brain.Attach.File>() }
     var busy by remember { mutableStateOf(false) }
     var withSchedule by remember { mutableStateOf(true) }
     var status by remember { mutableStateOf("") }
@@ -245,10 +246,12 @@ fun ChatScreen(modifier: Modifier) {
         if (pickBots.isNotEmpty()) Row(Modifier.padding(top = 6.dp).horizontalScroll(androidx.compose.foundation.rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             pickBots.forEach { b -> HudBtn("@" + b.name.lowercase(), kind = HudKind.Ghost) { input = "@${b.name.lowercase()} " + (if (input.startsWith("@")) input.substringAfter(' ', "") else input) } }
         }
+        PendingFiles(attached) { attached.remove(it) }
         Row(Modifier.padding(vertical = 8.dp).height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
-            HudInput(input, { input = it }, Modifier.weight(1f), hint = "_", enabled = true)
-            HudBtn("send", Modifier.padding(start = 8.dp).fillMaxHeight(), kind = HudKind.Red, enabled = !busy && input.isNotBlank()) {
-                val t = input; input = ""; send(t)
+            AttachButton({ attached += it })
+            HudInput(input, { input = it }, Modifier.weight(1f).padding(start = 8.dp), hint = "_", enabled = true)
+            HudBtn("send", Modifier.padding(start = 8.dp).fillMaxHeight(), kind = HudKind.Red, enabled = !busy && (input.isNotBlank() || attached.isNotEmpty())) {
+                val t = com.loki.agent.brain.Attach.compose(input, attached.toList()); input = ""; attached.clear(); send(t)
             }
         }
     }
@@ -258,8 +261,12 @@ fun ChatScreen(modifier: Modifier) {
 private fun ChatRow(m: ChatItem, onUndo: () -> Unit) {
     if (m.role == "user") {
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-            Text(m.text, Modifier.widthIn(max = 300.dp).background(Hud.Fg).padding(horizontal = 12.dp, vertical = 10.dp),
-                style = Hud.body.copy(color = Hud.Black, fontSize = 15.sp))
+            Column(horizontalAlignment = Alignment.End) {
+                MessageFiles(m.text)
+                val words = com.loki.agent.brain.Attach.strip(m.text)
+                if (words.isNotEmpty()) Text(words, Modifier.widthIn(max = 300.dp).background(Hud.Fg).padding(horizontal = 12.dp, vertical = 10.dp),
+                    style = Hud.body.copy(color = Hud.Black, fontSize = 15.sp))
+            }
         }
         return
     }

@@ -96,11 +96,13 @@ fun AgentChat(modifier: Modifier, bot: Bot, back: () -> Unit, openTeam: () -> Un
     val msgs = remember { mutableStateListOf<AgentMsg>().apply { addAll(host.store.history(bot.id).takeLast(40).map { AgentMsg(it.role, it.content) }) } }
     var input by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    val pending = remember { mutableStateListOf<com.loki.agent.brain.Attach.File>() }
     val list = rememberLazyListState()
     LaunchedEffect(msgs.size, busy) { if (msgs.isNotEmpty()) list.animateScrollToItem(msgs.size - 1 + if (busy) 1 else 0) }
 
     fun send(text: String) {
-        val t = text.trim(); if (t.isEmpty() || busy) return
+        if (busy || (text.isBlank() && pending.isEmpty())) return
+        val t = com.loki.agent.brain.Attach.compose(text, pending.toList()); pending.clear()
         input = ""; busy = true
         msgs += AgentMsg("user", t, System.currentTimeMillis())
         TaskProgress.start()
@@ -143,12 +145,15 @@ fun AgentChat(modifier: Modifier, bot: Bot, back: () -> Unit, openTeam: () -> Un
             Chip("team thread") { openTeam() }
         }
         // input bar
+        PendingFiles(pending) { pending.remove(it) }
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            AttachButton({ pending += it })
+            Spacer(Modifier.width(8.dp))
             HudInput(input, { input = it }, Modifier.weight(1f), hint = "message ${bot.name.lowercase()}_", maxLines = 4)
             RoundIcon("🎙", Hud.Panel2) {
                 try { mic.launch(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)) } catch (e: Exception) {}
             }
-            RoundIcon("➤", if (input.isNotBlank() && !busy) Hud.Red else Hud.Panel2) { send(input) }
+            RoundIcon("➤", if ((input.isNotBlank() || pending.isNotEmpty()) && !busy) Hud.Red else Hud.Panel2) { send(input) }
         }
     }
 }
@@ -175,7 +180,9 @@ private fun MessageRow(bot: Bot, m: AgentMsg) {
     if (m.role == "user") {
         handoffFrom(m.text)?.let { (from, task) -> HandoffCard(from, bot.name, task, null); return }
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
-            Text(m.text, style = Hud.mono.copy(color = Color.White, fontSize = 14.sp),
+            MessageFiles(m.text)
+            val words = com.loki.agent.brain.Attach.strip(m.text)
+            if (words.isNotEmpty()) Text(words, style = Hud.mono.copy(color = Color.White, fontSize = 14.sp),
                 modifier = Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(16.dp, 16.dp, 4.dp, 16.dp)).background(Color(0xFF3A0D10)).padding(horizontal = 12.dp, vertical = 9.dp))
             time?.let { Text(it, style = Hud.mono.copy(color = Hud.Muted, fontSize = 10.sp), modifier = Modifier.padding(top = 2.dp, end = 4.dp)) }
         }
